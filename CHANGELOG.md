@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.3.6** (test build; release assets not created).
+- Current source: **v0.3.7** (source update; release assets not created).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -21,8 +21,8 @@ snoop capture of EVSEMaster communicating with the charger.
   stages edits until they are explicitly applied.
 - The observed development connection is weak, approximately -95 to -98 dBm.
   Connection diagnostics are included so proxy placement can be evaluated.
-- This remains an unofficial integration tested with one BS20 charger and one
-  known firmware version.
+- This remains an unofficial integration tested with one BS20 charger; firmware
+  versions and validation coverage are listed in the README compatibility table.
 
 ## Protocol findings
 
@@ -40,6 +40,39 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.3.7 - 2026-11-29
+
+#### Fixed
+
+- Keep the midnight reconnect-counter reset and scheduled clock maintenance on
+  Home Assistant's event loop. Mark both timer handlers as callbacks so state
+  publication, diagnostic persistence and background-task scheduling do not run
+  in an executor thread. Existing clock charging/idle guards remain unchanged.
+- Add thread-aware regression coverage for daily rollover, clock maintenance,
+  UTC-offset changes, charging deferral and timer cleanup.
+- Replace deprecated related-device `via_device` links with `via_device_id`.
+  Register or reuse the main charger before loading entity platforms; preserve
+  the existing main/related identifiers, entity unique IDs and device grouping.
+- Include the command, write response mode and timeout limit in BLE write
+  timeout errors, and retain the exception type/cause in connection-failure
+  diagnostics. Add a successful-write debug message. Serialized writes, the
+  shared timeout budget, existing fallback and reconnect recovery are unchanged.
+- Add regression coverage for parent registration/reuse and related-device IDs,
+  primary/fallback timeouts, packet-worker failure signalling, cancellation,
+  payload compatibility and write serialization.
+
+#### Validation
+
+- All 84 local regression tests pass. Live v0.3.7 testing used a single-phase
+  Ocular LTE Plus / BESEN BS20 on charger firmware `405.3251.0Q03199`.
+- Confirmed startup, telemetry, existing entity/device identities and links,
+  and a changed weekday schedule with charger readback and verified restoration.
+  No device-link/thread-safety warnings or connection failures appeared in the
+  checked post-deployment window.
+- The next natural clock-maintenance and midnight callbacks have not yet been
+  observed on v0.3.7. Thread-aware regression tests cover their dispatch; this
+  does not establish long-term stability or compatibility with other firmware.
 
 ### v0.3.6 - 2026-11-28 (test build)
 

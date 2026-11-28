@@ -7,8 +7,9 @@ firmware changes.
 
 > [!WARNING]
 > This reverse-engineered integration is experimental. It has been exercised
-> on one single-phase Ocular LTE Plus / BESEN BS20 running firmware
-> `405.3251.0Q03196`. Supervise the first use of every charging control and
+> on one single-phase Ocular LTE Plus / BESEN BS20, originally with firmware
+> `405.3251.0Q03196`. v0.3.7 connection, telemetry and schedule tests used
+> firmware `405.3251.0Q03199`. Supervise the first use of every charging control and
 > schedule. It is not affiliated with BESEN, Ocular or EVSEMaster.
 
 ## Origin and attribution
@@ -57,6 +58,7 @@ readback and autonomous scheduled charging at the stored start time.
 | Charger | Status |
 | --- | --- |
 | Ocular LTE Plus, single-phase, firmware `405.3251.0Q03196` | Field tested |
+| Ocular LTE Plus, single-phase, firmware `405.3251.0Q03199` | v0.3.7 connection, telemetry and schedule write/readback tested |
 | BESEN BS20 APP variants | Expected; community testing required |
 | Three-phase BS20 | Unverified |
 | Other EVSEMaster models (BN70, BS30, BN30, SQ20, SQW45, CC40) | Protocol compatibility unknown |
@@ -103,9 +105,13 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.3.6**, a test build containing the issue #1 schedule-readback
-crash fix. Startup and normal readbacks have been checked on the development
-charger; the affected firmware's schedule encoding remains unverified.
+Current source is **v0.3.7**, adding timer thread-safety fixes, updated device
+linking and clearer BLE timeout diagnostics. Testing on firmware
+`405.3251.0Q03199` confirmed startup, telemetry, preserved device links and a
+schedule write/readback followed by restoration. Natural clock-maintenance and
+midnight callback validation is still pending; their dispatch is covered by
+regression tests. The v0.3.6 schedule-readback crash fix is retained; the issue
+reporter's firmware encoding remains unverified.
 Use lifetime **Total energy** for consumption bars. **Session energy** resets
 between charges; the newest completed record provides a session summary.
 See the guide for measurement freshness, updated session-statistics semantics

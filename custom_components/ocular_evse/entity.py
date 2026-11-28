@@ -46,7 +46,7 @@ class OcularEntity(Entity):
                 manufacturer="BESEN / Ocular",
                 model="BS20 function",
                 name=_RELATED_DEVICE_NAMES[self._device_group],
-                via_device=(DOMAIN, self.client.address),
+                via_device_id=self.client.main_device_id,
             )
         return DeviceInfo(
             identifiers={(DOMAIN, self.client.address)},

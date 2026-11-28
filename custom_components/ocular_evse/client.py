@@ -14,7 +14,7 @@ from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -169,6 +169,7 @@ class OcularEvseClient:
     def __init__(self, hass: HomeAssistant, address: str, pin: str, user_id: str) -> None:
         self.hass = hass
         self.address = address
+        self.main_device_id: str | None = None
         self.pin = pin
         self.user_id = user_id
         self.state = ChargerState()
@@ -296,11 +297,13 @@ class OcularEvseClient:
             return True
         return False
 
+    @callback
     def _handle_local_midnight(self, _now: datetime) -> None:
         """Publish the daily reconnect reset even on a continuously healthy link."""
         if self._roll_daily_reconnect_count():
             self._notify()
 
+    @callback
     def _handle_clock_maintenance(self, now: datetime) -> None:
         """Detect local UTC-offset changes and provide a daily fallback sync."""
         offset = now.utcoffset()
@@ -483,9 +486,12 @@ class OcularEvseClient:
         self._notify()
         while self._client.is_connected and not disconnected.is_set() and not self._stop.is_set():
             if self._protocol_failed.is_set():
-                raise BleakError(
-                    f"Protocol worker failed: {self._protocol_error or 'unknown error'}"
+                error = self._protocol_error
+                detail = (
+                    f"{type(error).__name__}: {error}"
+                    if error is not None else "unknown error"
                 )
+                raise BleakError(f"Protocol worker failed: {detail}") from error
             if reason := self._session_health.failure_reason(
                 time.monotonic(), self.state.authenticated
             ):
@@ -795,17 +801,28 @@ class OcularEvseClient:
         if self._client is None or not self._client.is_connected or self._serial is None:
             raise BleakError("Charger is not connected")
         packet = build_packet(self._serial, self.pin, command, data)
-        _LOGGER.debug("TX command=0x%04X payload_length=%d", command, len(data))
         async with self._write_lock:
-            async with asyncio.timeout(BLE_WRITE_TIMEOUT_SECONDS):
-                try:
-                    await self._client.write_gatt_char(
-                        TX_CHARACTERISTIC_UUID, packet, response=True
-                    )
-                except BleakError:
-                    await self._client.write_gatt_char(
-                        TX_CHARACTERISTIC_UUID, packet, response=False
-                    )
+            _LOGGER.debug("TX command=0x%04X payload_length=%d", command, len(data))
+            response = True
+            try:
+                # One shared budget covers the original write and existing fallback.
+                async with asyncio.timeout(BLE_WRITE_TIMEOUT_SECONDS):
+                    try:
+                        await self._client.write_gatt_char(
+                            TX_CHARACTERISTIC_UUID, packet, response=True
+                        )
+                    except BleakError:
+                        response = False
+                        await self._client.write_gatt_char(
+                            TX_CHARACTERISTIC_UUID, packet, response=False
+                        )
+            except TimeoutError as err:
+                # Log context only, never the authenticated packet/PIN or address.
+                raise TimeoutError(
+                    f"BLE write timed out (limit={BLE_WRITE_TIMEOUT_SECONDS:g}s): "
+                    f"command=0x{command:04X}, response={response}"
+                ) from err
+            _LOGGER.debug("TX completed command=0x%04X response=%s", command, response)
 
     def _check_control(self) -> None:
         if not self.state.authenticated:

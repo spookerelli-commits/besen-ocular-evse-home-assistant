@@ -32,7 +32,13 @@ class SensorEntity(Entity):
     pass
 
 
-def load_integration(include_time=False):
+def callback(func):
+    """Match HA's marker used to dispatch synchronous event-loop callbacks."""
+    func._hass_callback = True
+    return func
+
+
+def load_integration(include_time=False, include_setup=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -64,11 +70,12 @@ def load_integration(include_time=False):
         "UnitOfTemperature": ["CELSIUS"], "UnitOfTime": ["SECONDS"],
     }.items()}
     module("homeassistant.const", **units, SIGNAL_STRENGTH_DECIBELS_MILLIWATT="dBm")
-    module("homeassistant.core", HomeAssistant=Mock)
+    module("homeassistant.config_entries", ConfigEntry=Mock)
+    module("homeassistant.core", HomeAssistant=Mock, callback=callback)
     module("homeassistant.helpers")
     module("homeassistant.helpers.entity", Entity=Entity,
            EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))
-    module("homeassistant.helpers.device_registry", DeviceInfo=dict)
+    module("homeassistant.helpers.device_registry", DeviceInfo=dict, async_get=Mock())
     module("homeassistant.helpers.event", async_track_time_change=Mock())
     module("homeassistant.helpers.storage", Store=Mock(side_effect=lambda *_args: Mock()))
     module("homeassistant.util", dt=SimpleNamespace(now=lambda: datetime.now(timezone.utc)))
@@ -77,10 +84,19 @@ def load_integration(include_time=False):
         sensor = importlib.import_module("energy_test_integration.sensor")
         protocol = importlib.import_module("energy_test_integration.protocol")
         time_entities = importlib.import_module("energy_test_integration.time") if include_time else None
+        if include_setup:
+            spec = importlib.util.spec_from_file_location(
+                "energy_test_integration.setup", Path(package.__path__[0]) / "__init__.py")
+            setup = importlib.util.module_from_spec(spec)
+            setup.__package__ = package.__name__
+            spec.loader.exec_module(setup)
+
     # Do not leave fake modules behind for other tests or a real HA test suite.
     for name in tuple(sys.modules):
         if name.startswith("energy_test_integration."):
             del sys.modules[name]
+    if include_setup:
+        return client, sensor, protocol, setup
     if include_time:
         return client, sensor, protocol, time_entities
     return client, sensor, protocol
