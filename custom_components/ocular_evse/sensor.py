@@ -20,6 +20,9 @@ class OcularSensorDescription(SensorEntityDescription):
     device_group: str = DEVICE_MAIN
 
 
+_AC_MEASUREMENTS = {"power", "total_energy", "l1_voltage", "l1_current", "temperature"}
+_SESSION_MEASUREMENTS = {"session_energy", "session_duration", "session_max_current"}
+
 SENSORS = (
     OcularSensorDescription(key="status", translation_key="status", state_attr="status"),
     OcularSensorDescription(key="plug_state", translation_key="plug_state", state_attr="plug_state"),
@@ -30,7 +33,7 @@ SENSORS = (
     OcularSensorDescription(key="raw_protocol_state", translation_key="raw_protocol_state", state_attr="raw_protocol_state", source_attr="raw_protocol_state_source", entity_category=EntityCategory.DIAGNOSTIC, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="power", translation_key="power", state_attr="power", native_unit_of_measurement=UnitOfPower.WATT, device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="total_energy", translation_key="total_energy", state_attr="total_energy", native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING),
-    OcularSensorDescription(key="session_energy", translation_key="session_energy", state_attr="session_energy", native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL),
+    OcularSensorDescription(key="session_energy", translation_key="session_energy", state_attr="session_energy", native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING),
     OcularSensorDescription(key="session_duration", translation_key="session_duration", state_attr="session_duration", native_unit_of_measurement=UnitOfTime.SECONDS, device_class=SensorDeviceClass.DURATION, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="session_max_current", translation_key="session_max_current", state_attr="session_max_current", native_unit_of_measurement=UnitOfElectricCurrent.AMPERE, device_class=SensorDeviceClass.CURRENT, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="l1_voltage", translation_key="voltage", state_attr="l1_voltage", native_unit_of_measurement=UnitOfElectricPotential.VOLT, device_class=SensorDeviceClass.VOLTAGE, state_class=SensorStateClass.MEASUREMENT),
@@ -52,6 +55,7 @@ SENSORS = (
     OcularSensorDescription(key="schedule_draft", translation_key="schedule_draft", state_attr="schedule_draft_dirty", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_REPEATED),
     OcularSensorDescription(key="last_disconnect_reason", translation_key="last_disconnect_reason", state_attr="last_disconnect_reason", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_connection_error", translation_key="last_connection_error", state_attr="last_connection_error", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
+    OcularSensorDescription(key="schedule_last_received", translation_key="schedule_last_received", state_attr="schedule_last_received", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_REPEATED),
     OcularSensorDescription(key="schedule_last_verified", translation_key="schedule_last_verified", state_attr="schedule_last_verified", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_REPEATED),
     OcularSensorDescription(key="last_charging_record", translation_key="last_charging_record", state_attr="last_charging_record", always_available=True),
 )
@@ -71,6 +75,11 @@ class OcularSensor(OcularEntity, SensorEntity):
 
     @property
     def native_value(self) -> Any:
+        attr = self.entity_description.state_attr
+        if attr in _AC_MEASUREMENTS and self.client.state.last_ac_status_received is None:
+            return None
+        if attr in _SESSION_MEASUREMENTS and self.client.state.last_charge_status_received is None:
+            return None
         if self.entity_description.state_attr == "connection_uptime":
             connected_since = self.client.state.connected_since
             if not self.client.state.connected or connected_since is None:
@@ -84,6 +93,20 @@ class OcularSensor(OcularEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
+        state = self.client.state
+        attr = self.entity_description.state_attr
+        if attr in _AC_MEASUREMENTS or attr in _SESSION_MEASUREMENTS:
+            received = (state.last_ac_status_received if attr in _AC_MEASUREMENTS
+                        else state.last_charge_status_received)
+            attributes = {"measurement_received_at": received.isoformat() if received else None}
+            if attr in _SESSION_MEASUREMENTS:
+                attributes.update({"session_active": state.raw_protocol_state == 14,
+                                   "charge_id": state.charge_id or None,
+                                   "context": "Current or latest reported charging session"})
+            return attributes
+        if attr == "rssi":
+            return {"sampling": "Snapshot at Bluetooth connection; not continuously sampled",
+                    "sampled_at": state.rssi_sampled_at.isoformat() if state.rssi_sampled_at else None}
         if self.entity_description.source_attr is not None:
             return {
                 "source_packet": getattr(
@@ -121,6 +144,7 @@ class OcularSensor(OcularEntity, SensorEntity):
             checked = self.client.state.last_clock_check
             return {
                 "meaning": "charger wall clock minus Home Assistant wall clock",
+                "basis": state.clock_difference_basis,
                 "checked_at": None if checked is None else checked.isoformat(),
                 "status": self.client.state.clock_sync_status,
                 "reason": self.client.state.clock_sync_reason,

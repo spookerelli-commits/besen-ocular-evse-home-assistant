@@ -1,24 +1,30 @@
-# Repository setup
+# Repository setup and publication
 
-The runtime code and collaboration files are complete. Before first public
-push, replace the two placeholders below in `manifest.json` with the final
-repository URL and add the owner's exact GitHub username to `codeowners`:
+Repository: `spookerelli-commits/besen-ocular-evse-home-assistant`.
+The manifest now uses the confirmed owner and repository links. The older
+`GITHUB_USERNAME` placeholders have been removed from the manifest.
 
-```json
-"codeowners": ["@GITHUB_USERNAME"],
-"documentation": "https://github.com/GITHUB_USERNAME/ocular-evse-home-assistant",
-"issue_tracker": "https://github.com/GITHUB_USERNAME/ocular-evse-home-assistant/issues"
-```
+The current source version is v0.3.5. Source publication, versioned release
+archives and deployment are separate steps. Existing v0.3.4 ZIPs do not include
+the new fixes or dashboard example and must not be relabelled as v0.3.5.
 
-These values cannot be completed safely without the account's exact GitHub
-username. HACS publication validation requires all three fields.
+When the user chooses to publish later:
 
-Recommended repository name: `ocular-evse-home-assistant`.
+1. Review the complete diff and run `python -B -m unittest discover -s tests -v`.
+   Also compile Python, parse JSON and check `git diff --check`.
+2. Validate the built-in dashboard on an explicitly approved HA test installation;
+   local example tests are not a substitute for frontend/recorder/hardware tests.
+3. Review session-statistics metadata changes and release notes. Do not silently
+   delete or rewrite an existing user's statistics.
+4. Commit and push only when authorised. Confirm the Tests workflow passes.
+5. Build new versioned install/source archives from the chosen commit, excluding
+   `.git`, caches, credentials and local entity mappings/rendered dashboards.
+   Do not relabel the old v0.3.4 archives as v0.3.5.
+6. Create the matching GitHub release if wanted and validate its Marketplace
+   repository metadata. Keep experimental/pre-release status until wider
+   charger/firmware validation supports changing it.
 
-After pushing:
-
-1. Enable GitHub Actions and confirm the **Tests** workflow passes.
-2. Create a `v0.3.4` release from the supplied install ZIP.
-3. Add the repository to HACS as a custom integration for field testing.
-4. Keep the release marked pre-release until another charger/firmware is
-   confirmed.
+Marketplace is built into Home Assistant 2026.11+, under Settings > Marketplace.
+Older HA installations may still use HACS. Keep `hacs.json`: Marketplace uses
+that metadata filename too. See the current
+[Marketplace publishing documentation](https://contributors.home-assistant.io/marketplace/).

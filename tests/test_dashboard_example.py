@@ -1,0 +1,88 @@
+"""Validate example entity contracts and safe local dashboard rendering."""
+
+import ast
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).parents[1]
+SPEC = importlib.util.spec_from_file_location("render_dashboard", ROOT / "tools/render_dashboard.py")
+RENDER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RENDER)
+
+
+class DashboardExampleTests(unittest.TestCase):
+    def setUp(self):
+        self.mapping = json.loads((ROOT / "examples/evse-entity-map.json").read_text())
+        self.actual = {key: key.replace(".evse_", ".test_charger_") for key in self.mapping}
+
+    def test_example_uses_existing_entity_keys_and_only_builtin_cards(self):
+        dashboard = json.loads((ROOT / "examples/evse-dashboard.yaml").read_text())
+        self.assertEqual(len(dashboard["views"]), 4)
+        self.assertEqual(set(self.mapping), set(RENDER.ENTITY.findall(json.dumps(dashboard))))
+        tree = ast.parse((ROOT / "custom_components/ocular_evse/sensor.py").read_text())
+        sensor_keys = {kw.value.value for node in ast.walk(tree) if isinstance(node, ast.Call)
+                       and isinstance(node.func, ast.Name) and node.func.id == "OcularSensorDescription"
+                       for kw in node.keywords if kw.arg == "key" and isinstance(kw.value, ast.Constant)}
+        allowed = {"sensor": sensor_keys,
+                   "binary_sensor": {"plug_connected", "bluetooth_connected", "problem"},
+                   "switch": {"charging", "repeated_schedule", *(f"schedule_day_{i}" for i in range(7))},
+                   "time": {"schedule_start", "schedule_stop", *(f"schedule_day_{i}_{kind}" for i in range(7) for kind in ("start", "stop"))},
+                   "number": {"start_current", "once_delay_minutes", "once_duration_minutes", "once_energy_kwh"},
+                   "button": {"apply_schedule", "discard_schedule", "refresh_schedule", "start_once_off", "synchronize_time"},
+                   "event": {"charging_session"}}
+        for placeholder in self.mapping:
+            domain, key = placeholder.split(".evse_")
+            self.assertIn(key, allowed[domain])
+        def walk(value):
+            if isinstance(value, dict):
+                if "type" in value:
+                    self.assertNotIn("custom:", value["type"])
+                if value.get("type") == "statistics-graph":
+                    self.assertEqual(value["entities"], ["sensor.evse_total_energy"])
+                    self.assertEqual(value["stat_types"], ["change"])
+                    self.assertEqual(value["chart_type"], "bar")
+                for child in value.values(): walk(child)
+            elif isinstance(value, list):
+                for child in value: walk(child)
+        walk(dashboard)
+
+    def test_renderer_replaces_action_and_template_references(self):
+        dashboard = RENDER.render_dashboard(self.actual)
+        rendered = json.dumps(dashboard)
+        self.assertFalse(RENDER.ENTITY.findall(rendered))
+        for entity in self.actual.values():
+            self.assertIn(entity, rendered)
+        self.assertIn("sensor.test_charger_last_charging_record", rendered)
+        self.assertIn("switch.test_charger_charging", rendered)
+
+    def test_missing_empty_wrong_domain_and_nonobject_maps_are_rejected(self):
+        invalid_maps = [[], {}, self.mapping, dict(self.actual, **{"sensor.evse_power": "switch.wrong_domain"})]
+        for mapping in invalid_maps:
+            with self.subTest(mapping_type=type(mapping).__name__):
+                with self.assertRaises(ValueError):
+                    RENDER.render_dashboard(mapping)
+
+    def test_real_entity_ids_may_legitimately_match_example_names(self):
+        identity = {key: key for key in self.mapping}
+        self.assertEqual(RENDER.render_dashboard(identity)["title"], "BESEN / Ocular EVSE")
+
+    def test_cli_writes_only_new_file_and_refuses_overwrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            mapping = folder / "map.json"
+            output = folder / "dashboard.yaml"
+            mapping.write_text(json.dumps(self.actual))
+            command = [sys.executable, "-B", str(ROOT / "tools/render_dashboard.py"),
+                       "--map", str(mapping), "--output", str(output)]
+            first = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            original = output.read_bytes()
+            second = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(json.loads(original)["title"], "BESEN / Ocular EVSE")

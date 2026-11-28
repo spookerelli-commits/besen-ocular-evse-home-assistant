@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Latest release: **v0.3.4** (local regression-tested; live validation pending).
+- Current source: **v0.3.5** (release assets and live validation pending).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,47 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.3.5 - 2026-11-28 (source update; live validation pending)
+
+#### Fixed
+
+- Keep completed charging records chronologically sorted and deduplicated;
+  old/replayed records no longer replace the newest completed-session display.
+  Restore the newest 100 records without replaying completion events.
+- Separate **Schedule last received** from successful write verification.
+  A mismatched or unsolicited readback no longer advances **Schedule last verified**.
+- Treat Session energy as a reset-aware `total_increasing` counter and initialise
+  it as unknown until genuine charging-status telemetry. Use lifetime Total
+  energy for hourly/daily/monthly consumption. Existing statistics are not repaired.
+- Require fresh, explicit idle AC status for manual clock synchronization too,
+  including rechecking state after waiting for the clock lock.
+- Add measurement receipt times, session context, RSSI snapshot context and clock
+  observation basis. Hide fabricated startup measurements before source telemetry.
+- Replace repository placeholders with the confirmed owner `spookerelli-commits`.
+
+#### Added
+
+- Optional four-view dashboard using built-in HA cards, an entity mapping example,
+  a local rendering helper and detailed GUI instructions. No automatic dashboard
+  creation, custom frontend dependency or HA configuration edits.
+- Regression coverage for record ordering/replay/restore, schedule verification,
+  session counters, measurement context and manual clock guards.
+
+#### Compatibility and validation
+
+- Existing entity unique IDs and the lifetime Total energy startup fix remain.
+- Session energy's state class changes from `total` to `total_increasing`.
+  Previously accumulated session-statistics errors require a separately approved
+  HA review; no existing history is deleted or rewritten by this integration.
+- The new **Schedule last received** entity is additive. Existing Last verified
+  now specifically means a successful requested schedule write echo.
+- Current documentation uses Marketplace for HA 2026.11+, with HACS noted for
+  older versions. The metadata filename remains `hacs.json`.
+- Publishing this source does not install it into Home Assistant or establish
+  live acceptance. Old v0.3.4 release ZIPs are unchanged; v0.3.5 release assets
+  must be built separately from the chosen source commit.
+
 
 ### v0.3.4 - 2026-11-14
 

@@ -7,3 +7,7 @@ venv/
 dist/
 *.zip
 .DS_Store
+
+# Local entity mappings and generated dashboards
+examples/*.local.json
+examples/*.local.yaml

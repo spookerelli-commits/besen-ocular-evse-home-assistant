@@ -50,6 +50,7 @@ from .protocol import (
     repeated_schedule_payload, repeated_schedule_records_payload,
     CMD_SET_TIME, CMD_SET_TIME_RESPONSE, set_time_payload,
 )
+from .records import ordered_records, record_identity
 from .session import SessionHealth
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +87,9 @@ class ChargerState:
     connected: bool = False
     authenticated: bool = False
     rssi: int | None = None
+    rssi_sampled_at: datetime | None = None
+    last_ac_status_received: datetime | None = None
+    last_charge_status_received: datetime | None = None
     status: str = "Unavailable"
     plug_state: str = "Unknown"
     output_state: str = "Unknown"
@@ -98,7 +102,7 @@ class ChargerState:
     raw_protocol_state_source: str = "None"
     power: int = 0
     total_energy: float | None = None
-    session_energy: float = 0.0
+    session_energy: float | None = None
     session_duration: int = 0
     session_max_current: int = 0
     configured_current: int = 32
@@ -145,8 +149,10 @@ class ChargerState:
     last_disconnect_reason: str = "None"
     last_connection_error: str = "None"
     last_connection_error_time: datetime | None = None
+    schedule_last_received: datetime | None = None
     schedule_last_verified: datetime | None = None
     charger_clock_difference: int | None = None
+    clock_difference_basis: str = "Not yet observed"
     last_clock_check: datetime | None = None
     last_clock_sync: datetime | None = None
     clock_sync_status: str = "Not yet synchronized"
@@ -236,11 +242,8 @@ class OcularEvseClient:
         records = stored.get("records", [])
         if not isinstance(records, list):
             records = []
-        self._charging_records = [r for r in records[-100:] if isinstance(r, dict)]
-        for record in self._charging_records:
-            record_id = str(record.get("charge_id") or "")
-            if record_id:
-                self._seen_charging_records.add(record_id)
+        self._charging_records = ordered_records(records)
+        self._seen_charging_records.update(record_identity(record) for record in self._charging_records)
         if self._charging_records:
             record = self._charging_records[-1]
             self.state.last_charging_record = str(
@@ -317,15 +320,14 @@ class OcularEvseClient:
         self._schedule_clock_sync_attempt()
 
     def _publish_charging_record(self, record: dict[str, object]) -> bool:
-        record_id = str(record.get("charge_id") or "")
-        dedupe_key = record_id or repr(sorted(record.items()))
-        self.state.last_charging_record = record_id or "Unknown session"
-        self.state.last_charging_record_data = record
+        dedupe_key = record_identity(record)
         if dedupe_key in self._seen_charging_records:
             return False
         self._seen_charging_records.add(dedupe_key)
-        self._charging_records.append(record)
-        self._charging_records = self._charging_records[-100:]
+        self._charging_records = ordered_records([*self._charging_records, record])
+        newest = self._charging_records[-1]
+        self.state.last_charging_record = str(newest.get("charge_id") or "Unknown session")
+        self.state.last_charging_record_data = newest
         self._record_store.async_delay_save(
             lambda: {"records": self._charging_records}, 1
         )
@@ -442,6 +444,7 @@ class OcularEvseClient:
             raise BleakError("No connectable Bluetooth path to charger")
         info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
         self.state.rssi = info.rssi if info else None
+        self.state.rssi_sampled_at = datetime.now(timezone.utc) if info else None
         _LOGGER.debug("Connecting to Ocular EVSE via Bluetooth; RSSI=%s dBm", self.state.rssi)
         disconnected = asyncio.Event()
         self._protocol_failed.clear()
@@ -613,6 +616,7 @@ class OcularEvseClient:
             self.state.raw_plug_state_source = source
             self.state.raw_output_state_source = source
             self.state.raw_protocol_state_source = source
+            self.state.last_ac_status_received = now_utc
             self._fresh_output_state = True
             # Publish decoded measurements before a potentially slow BLE ACK.
             self._notify()
@@ -623,6 +627,7 @@ class OcularEvseClient:
         elif command in (CMD_CHARGE_STATUS, CMD_CHARGE_STATUS_ALTERNATE):
             for key, value in parse_charge_status(data).items():
                 setattr(self.state, key, value)
+            self.state.last_charge_status_received = now_utc
             self.state.raw_protocol_state_source = (
                 f"{command_name(command)} (0x{command:04X})"
             )
@@ -660,8 +665,8 @@ class OcularEvseClient:
             self.state.schedule_available = True
             if not self.state.schedule_draft_dirty:
                 self._reset_schedule_draft()
-            self.state.schedule_last_verified = datetime.now(timezone.utc)
-            self.state.last_command_result = "Repeated schedule confirmed by charger"
+            self.state.schedule_last_received = now_utc
+            self.state.last_command_result = "Repeated schedule received from charger"
             self._schedule_refresh_response.set()
             actual = tuple(
                 (
@@ -686,6 +691,8 @@ class OcularEvseClient:
                     for actual_day, expected_day in zip(actual, expected, strict=True)
                 )
                 if confirmed:
+                    self.state.schedule_last_verified = now_utc
+                    self.state.last_command_result = "Repeated schedule write verified by charger"
                     _LOGGER.debug("Repeated schedule confirmed: all 7 records matched")
                     self.state.schedule_draft_dirty = False
                     self._reset_schedule_draft()
@@ -717,6 +724,7 @@ class OcularEvseClient:
             is_new_record = self._publish_charging_record(record)
             if is_new_record and clock_difference is not None:
                 self.state.charger_clock_difference = clock_difference
+                self.state.clock_difference_basis = "Charging record end time versus HA receipt time"
                 self.state.last_clock_check = now_utc
                 if abs(clock_difference) > CLOCK_DRIFT_THRESHOLD_SECONDS:
                     self._request_clock_sync(
@@ -1072,9 +1080,13 @@ class OcularEvseClient:
         """Set charger wall clock using the captured OCPP Set Tool command."""
         if not self.state.authenticated:
             raise BleakError("Charger is not authenticated")
-        if self.state.raw_output_state == 1:
-            raise BleakError("Charger clock can only be synchronized while idle")
+        if not self._fresh_output_state or self.state.raw_output_state != 2:
+            raise BleakError("Charger clock requires fresh AC status confirming idle output")
         async with self._clock_sync_lock:
+            # State may have changed while waiting for another clock operation.
+            if (not self.state.authenticated or not self._fresh_output_state
+                    or self.state.raw_output_state != 2):
+                raise BleakError("Charger clock requires fresh AC status confirming idle output")
             self._time_response.clear()
             self._time_response_success = None
             local_now = dt_util.now()
@@ -1096,6 +1108,7 @@ class OcularEvseClient:
             self.state.last_clock_sync = synced_at
             self.state.last_clock_check = synced_at
             self.state.charger_clock_difference = 0
+            self.state.clock_difference_basis = "Clock-setting acknowledgement; not an independent measurement"
             self.state.clock_sync_status = "Synchronized"
             self.state.clock_sync_reason = reason
             self._clock_sync_pending = False

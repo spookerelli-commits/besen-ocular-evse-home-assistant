@@ -64,7 +64,7 @@
       "session_max_current": {"name": "Session maximum current"}, "voltage": {"name": "Voltage"},
       "current": {"name": "Charge current"}, "temperature": {"name": "Charger temperature"},
       "errors": {"name": "Errors"}, "last_command_result": {"name": "Last command result"},
-      "rssi": {"name": "Bluetooth signal"},
+      "rssi": {"name": "Bluetooth signal at connection"},
       "last_packet_received": {"name": "Last packet received"},
       "last_operational_packet_received": {"name": "Last operational packet received"},
       "last_packet_type": {"name": "Last packet type"},
@@ -78,6 +78,7 @@
       "schedule_draft": {"name": "Schedule changes pending"},
       "last_disconnect_reason": {"name": "Last disconnect reason"},
       "last_connection_error": {"name": "Last connection error"},
+      "schedule_last_received": {"name": "Schedule last received"},
       "schedule_last_verified": {"name": "Schedule last verified"},
       "last_charging_record": {"name": "Last charging session"}
     }

@@ -75,11 +75,13 @@ brand, firmware or electrical configuration.
 
 ## Installation
 
-### HACS custom repository
+### Marketplace (Home Assistant 2026.11+)
 
-1. In HACS, open **Integrations**, then its custom repositories menu.
-2. Add this repository as an **Integration**.
-3. Install **BESEN / Ocular EVSE** and restart Home Assistant.
+Open **Settings > Marketplace**, add
+`https://github.com/spookerelli-commits/besen-ocular-evse-home-assistant` as a
+custom integration repository, and install **BESEN / Ocular EVSE**. Follow HA's
+installation/restart prompts. Older supported HA versions use HACS instead.
+The repository still uses `hacs.json`, as required by Marketplace compatibility.
 
 ### Manual
 
@@ -92,6 +94,20 @@ Open **Settings > Devices & services**. A compatible charger advertising the
 `FFE4` or `FFE9` service should be discovered. Otherwise select **Add
 integration**, search for **BESEN / Ocular EVSE**, and enter the Bluetooth
 address, EVSEMaster PIN and optional charging-record user ID.
+
+## Optional dashboard
+
+See the [built-in dashboard guide](docs/DASHBOARD.md) for step-by-step GUI
+instructions and a [complete four-view example](examples/evse-dashboard.yaml).
+It includes consumption bars, live values, schedule drafts and diagnostics.
+No extra Marketplace card is needed. The integration does not create dashboards
+automatically or change your existing dashboards.
+
+The v0.3.5 source changes require further live validation before deployment.
+Use lifetime **Total energy** for consumption bars. **Session energy** resets
+between charges; the newest completed record provides a session summary.
+See the guide for measurement freshness, updated session-statistics semantics
+and the difference between schedule receipt and write verification.
 
 ## Device layout
 

@@ -69,7 +69,7 @@ def load_integration():
            EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))
     module("homeassistant.helpers.device_registry", DeviceInfo=dict)
     module("homeassistant.helpers.event", async_track_time_change=Mock())
-    module("homeassistant.helpers.storage", Store=Mock())
+    module("homeassistant.helpers.storage", Store=Mock(side_effect=lambda *_args: Mock()))
     module("homeassistant.util", dt=SimpleNamespace(now=lambda: datetime.now(timezone.utc)))
     with patch.dict(sys.modules, modules):
         client = importlib.import_module("energy_test_integration.client")

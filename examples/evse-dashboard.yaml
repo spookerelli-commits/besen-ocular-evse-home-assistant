@@ -1,0 +1,819 @@
+{
+  "title": "BESEN / Ocular EVSE",
+  "views": [
+    {
+      "title": "Charging",
+      "path": "charging",
+      "type": "sections",
+      "max_columns": 2,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Charger now"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.evse_status",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.evse_plug_connected",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Vehicle plugged in"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.evse_bluetooth_connected",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Charger session connected"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.evse_power",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Actual power"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.evse_l1_current",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Actual charge current"
+            },
+            {
+              "type": "conditional",
+              "conditions": [
+                {
+                  "entity": "binary_sensor.evse_problem",
+                  "state": "on"
+                }
+              ],
+              "card": {
+                "type": "entities",
+                "title": "Charger fault",
+                "show_header_toggle": false,
+                "entities": [
+                  {
+                    "entity": "sensor.evse_errors",
+                    "name": "Reported errors"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Controls"
+            },
+            {
+              "type": "markdown",
+              "content": "Charging session active does not always mean power is flowing: the vehicle may pause. Respect the 30-second start/stop cooldown. The current limit applies when starting."
+            },
+            {
+              "type": "tile",
+              "entity": "switch.evse_charging",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Charging session active"
+            },
+            {
+              "type": "entities",
+              "title": "Current limit",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "number.evse_start_current",
+                  "name": "Current limit (A)"
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "name": "Start charging",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_on",
+                "target": {
+                  "entity_id": "switch.evse_charging"
+                },
+                "confirmation": {
+                  "text": "Start charging at the configured current limit?"
+                }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Stop charging",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_off",
+                "target": {
+                  "entity_id": "switch.evse_charging"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Current / latest reported session"
+            },
+            {
+              "type": "entities",
+              "title": "Session values",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_session_energy",
+                  "name": "Current / latest energy"
+                },
+                {
+                  "entity": "sensor.evse_session_duration",
+                  "name": "Current / latest duration"
+                },
+                {
+                  "entity": "sensor.evse_session_max_current",
+                  "name": "Session maximum current"
+                }
+              ]
+            },
+            {
+              "type": "markdown",
+              "content": "{% set e = 'sensor.evse_session_energy' %}\nLast session measurement: {{ state_attr(e, 'measurement_received_at') or 'Not yet received' }}.\nThese values remain after a charge ends; a connected charger does not make them a new session."
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Recent measurements"
+            },
+            {
+              "type": "history-graph",
+              "title": "Power (W)",
+              "hours_to_show": 12,
+              "entities": [
+                "sensor.evse_power"
+              ]
+            },
+            {
+              "type": "history-graph",
+              "title": "Current (A)",
+              "hours_to_show": 12,
+              "entities": [
+                "sensor.evse_l1_current"
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Electrical readings",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_l1_voltage",
+                  "name": "Voltage"
+                },
+                {
+                  "entity": "sensor.evse_temperature",
+                  "name": "Charger temperature"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Energy and history",
+      "path": "energy",
+      "type": "sections",
+      "max_columns": 2,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Consumption"
+            },
+            {
+              "type": "statistics-graph",
+              "title": "Hourly EV energy",
+              "chart_type": "bar",
+              "period": "hour",
+              "days_to_show": 2,
+              "stat_types": [
+                "change"
+              ],
+              "entities": [
+                "sensor.evse_total_energy"
+              ]
+            },
+            {
+              "type": "statistics-graph",
+              "title": "Daily EV energy",
+              "chart_type": "bar",
+              "period": "day",
+              "days_to_show": 14,
+              "stat_types": [
+                "change"
+              ],
+              "entities": [
+                "sensor.evse_total_energy"
+              ]
+            },
+            {
+              "type": "statistics-graph",
+              "title": "Monthly EV energy",
+              "chart_type": "bar",
+              "period": "month",
+              "days_to_show": 365,
+              "stat_types": [
+                "change"
+              ],
+              "entities": [
+                "sensor.evse_total_energy"
+              ]
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.evse_total_energy",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Lifetime energy"
+            },
+            {
+              "type": "markdown",
+              "content": "Bars use the change in lifetime Total energy. A charge crossing midnight is split across days; multiple charges in one day are combined. Previously recorded statistics errors require separate correction."
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Latest completed charge"
+            },
+            {
+              "type": "markdown",
+              "title": "Latest completed charge",
+              "content": "{% set e = 'sensor.evse_last_charging_record' %}\n{% if states(e) not in ['unknown', 'unavailable', 'None', ''] %}\n**Energy:** {{ state_attr(e, 'session_energy_kwh') if state_attr(e, 'session_energy_kwh') is not none else 'Not available' }} kWh\n\n**Started:** {{ state_attr(e, 'start_time') or 'Not available' }}\n\n**Ended:** {{ state_attr(e, 'end_time') or 'Not available' }}\n\n{% set seconds = state_attr(e, 'duration_seconds') %}\n**Duration:** {% if seconds is number %}{{ (seconds // 3600) | int }} h {{ ((seconds % 3600) // 60) | int }} min{% else %}Not available{% endif %}\n\n**Type:** {{ state_attr(e, 'record_type') or 'Not available' }}\n\n**Stop reason:** {{ state_attr(e, 'termination_reason') or 'Not supplied by charger' }}\n{% else %}\nNo completed charging record has been received yet.\n{% endif %}"
+            },
+            {
+              "type": "entities",
+              "title": "Completion event",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "event.evse_charging_session",
+                  "name": "Record received by HA"
+                }
+              ]
+            },
+            {
+              "type": "markdown",
+              "content": "The event time is when HA received the record, not necessarily when charging ended. This built-in example shows the latest completed record; it does not chart all 100 stored records. Per-session bars and a full history table need a future companion card/interface."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Schedules",
+      "path": "schedules",
+      "type": "sections",
+      "max_columns": 2,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Repeated charging"
+            },
+            {
+              "type": "markdown",
+              "content": "Weekday switches and time fields edit a local draft. Apply sends the draft; Discard restores the last charger readback. Refresh replaces pending edits when a response arrives. The master enable/disable actions write immediately. Overnight stops are on the next day; equal start/stop means 24 hours."
+            },
+            {
+              "type": "tile",
+              "entity": "switch.evse_repeated_schedule",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              },
+              "name": "Confirmed charger schedule enabled"
+            },
+            {
+              "type": "button",
+              "name": "Enable charger schedule",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_on",
+                "target": {
+                  "entity_id": "switch.evse_repeated_schedule"
+                },
+                "confirmation": {
+                  "text": "Enable the stored schedule? If no weekdays are enabled, all seven will be enabled."
+                }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Disable charger schedule",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_off",
+                "target": {
+                  "entity_id": "switch.evse_repeated_schedule"
+                },
+                "confirmation": {
+                  "text": "Disable all charger schedule weekdays immediately?"
+                }
+              }
+            },
+            {
+              "type": "entities",
+              "title": "Draft and readback",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_schedule_draft",
+                  "name": "Unapplied changes"
+                },
+                {
+                  "entity": "sensor.evse_schedule_last_received",
+                  "name": "Last readback received"
+                },
+                {
+                  "entity": "sensor.evse_schedule_last_verified",
+                  "name": "Last write verified"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "All-days draft controls",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "time.evse_schedule_start",
+                  "name": "All-days start"
+                },
+                {
+                  "entity": "time.evse_schedule_stop",
+                  "name": "All-days stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Monday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_0",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_0_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_0_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Tuesday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_1",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_1_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_1_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Wednesday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_2",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_2_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_2_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Thursday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_3",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_3_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_3_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Friday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_4",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_4_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_4_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Saturday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_5",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_5_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_5_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "entities",
+              "title": "Sunday draft",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "switch.evse_schedule_day_6",
+                  "name": "Enabled"
+                },
+                {
+                  "entity": "time.evse_schedule_day_6_start",
+                  "name": "Start"
+                },
+                {
+                  "entity": "time.evse_schedule_day_6_stop",
+                  "name": "Stop"
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "name": "Apply daily schedule",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_apply_schedule"
+                },
+                "confirmation": {
+                  "text": "Write the complete seven-day draft to the charger?"
+                }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Discard pending edits",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_discard_schedule"
+                },
+                "confirmation": {
+                  "text": "Discard your pending schedule edits?"
+                }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Refresh from charger",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_refresh_schedule"
+                },
+                "confirmation": {
+                  "text": "Refresh will replace pending edits with the charger readback. Continue?"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Once-off charging"
+            },
+            {
+              "type": "markdown",
+              "content": "Delay and maximum duration are minutes. Zero duration or zero energy means unlimited. These controls are local settings until Start once-off charging. There is no vehicle battery percentage target."
+            },
+            {
+              "type": "entities",
+              "title": "Once-off settings",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "number.evse_once_delay_minutes",
+                  "name": "Delay (minutes)"
+                },
+                {
+                  "entity": "number.evse_once_duration_minutes",
+                  "name": "Maximum duration (0 = unlimited)"
+                },
+                {
+                  "entity": "number.evse_once_energy_kwh",
+                  "name": "Energy limit (0 = unlimited)"
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "name": "Start once-off charging",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_start_once_off"
+                },
+                "confirmation": {
+                  "text": "Start a charger-stored once-off request using these settings and the current limit?"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Diagnostics",
+      "path": "diagnostics",
+      "type": "sections",
+      "max_columns": 2,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Connection"
+            },
+            {
+              "type": "entities",
+              "title": "Connection health",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_integration_health",
+                  "name": "Integration health"
+                },
+                {
+                  "entity": "sensor.evse_last_operational_packet_received",
+                  "name": "Last operational packet"
+                },
+                {
+                  "entity": "sensor.evse_last_packet_received",
+                  "name": "Last packet"
+                },
+                {
+                  "entity": "sensor.evse_rssi",
+                  "name": "Signal sampled at connection"
+                },
+                {
+                  "entity": "sensor.evse_reconnect_count",
+                  "name": "Reconnects today"
+                },
+                {
+                  "entity": "sensor.evse_last_reconnect",
+                  "name": "Last reconnect"
+                },
+                {
+                  "entity": "sensor.evse_connection_uptime",
+                  "name": "Connection uptime"
+                },
+                {
+                  "entity": "sensor.evse_last_disconnect_reason",
+                  "name": "Last disconnect reason"
+                },
+                {
+                  "entity": "sensor.evse_last_connection_error",
+                  "name": "Last connection error"
+                }
+              ]
+            },
+            {
+              "type": "history-graph",
+              "title": "Connection timeline",
+              "hours_to_show": 24,
+              "entities": [
+                "binary_sensor.evse_bluetooth_connected"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Clock"
+            },
+            {
+              "type": "entities",
+              "title": "Clock observations",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_charger_clock_difference",
+                  "name": "Last observed/assumed clock difference"
+                },
+                {
+                  "entity": "sensor.evse_last_clock_sync",
+                  "name": "Last acknowledged synchronization"
+                }
+              ]
+            },
+            {
+              "type": "markdown",
+              "content": "{% set e = 'sensor.evse_charger_clock_difference' %}\n**Basis:** {{ state_attr(e, 'basis') or 'Not yet observed' }}\n\n**Checked:** {{ state_attr(e, 'checked_at') or 'Not yet checked' }}\n\n**Status:** {{ state_attr(e, 'status') or 'Unknown' }}\n\nA successful clock-setting acknowledgement assumes zero difference; it is not an independent clock measurement. Automatic maintenance normally handles synchronization."
+            },
+            {
+              "type": "button",
+              "name": "Synchronize charger clock",
+              "icon": "mdi:ev-station",
+              "show_state": false,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_synchronize_time"
+                },
+                "confirmation": {
+                  "text": "Synchronize the charger clock? Fresh AC status must confirm idle output."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Protocol details"
+            },
+            {
+              "type": "entities",
+              "title": "Technical information",
+              "show_header_toggle": false,
+              "entities": [
+                {
+                  "entity": "sensor.evse_last_command_result",
+                  "name": "Last command result"
+                },
+                {
+                  "entity": "sensor.evse_last_packet_type",
+                  "name": "Last packet type"
+                },
+                {
+                  "entity": "sensor.evse_last_unknown_packet",
+                  "name": "Last unknown packet"
+                },
+                {
+                  "entity": "sensor.evse_protocol_state",
+                  "name": "Protocol state"
+                },
+                {
+                  "entity": "sensor.evse_raw_plug_state",
+                  "name": "Raw plug state"
+                },
+                {
+                  "entity": "sensor.evse_raw_output_state",
+                  "name": "Raw output state"
+                },
+                {
+                  "entity": "sensor.evse_raw_protocol_state",
+                  "name": "Raw protocol state"
+                },
+                {
+                  "entity": "sensor.evse_errors",
+                  "name": "Errors"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
