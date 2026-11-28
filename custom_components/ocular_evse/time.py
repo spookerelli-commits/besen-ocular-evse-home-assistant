@@ -8,6 +8,17 @@ from .const import DEVICE_REPEATED, DOMAIN
 from .entity import OcularEntity
 
 
+def _schedule_time(start: int, duration: int, is_stop: bool) -> time | None:
+    """Return unknown for unusable draft values, without wrapping bad starts."""
+    if type(start) is not int or not 0 <= start < 24 * 60:
+        return None
+    if is_stop:
+        if type(duration) is not int or not 1 <= duration <= 24 * 60:
+            return None
+        start = (start + duration) % (24 * 60)
+    return time(hour=start // 60, minute=start % 60)
+
+
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     client = hass.data[DOMAIN][entry.entry_id]
     async_add_entities((
@@ -30,13 +41,12 @@ class OcularScheduleTime(OcularEntity, TimeEntity):
         return super().available and self.client.state.schedule_available
 
     @property
-    def native_value(self) -> time:
-        minute = self.client.state.schedule_draft_start_minutes[0]
-        if self._is_stop:
-            minute = (
-                minute + self.client.state.schedule_draft_duration_minutes[0]
-            ) % (24 * 60)
-        return time(hour=minute // 60, minute=minute % 60)
+    def native_value(self) -> time | None:
+        return _schedule_time(
+            self.client.state.schedule_draft_start_minutes[0],
+            self.client.state.schedule_draft_duration_minutes[0],
+            self._is_stop,
+        )
 
     async def async_set_value(self, value: time) -> None:
         new_minute = value.hour * 60 + value.minute
@@ -61,13 +71,12 @@ class OcularDailyScheduleTime(OcularEntity, TimeEntity):
         return super().available and self.client.state.schedule_available
 
     @property
-    def native_value(self) -> time:
-        minute = self.client.state.schedule_draft_start_minutes[self._day]
-        if self._is_stop:
-            minute = (
-                minute + self.client.state.schedule_draft_duration_minutes[self._day]
-            ) % (24 * 60)
-        return time(hour=minute // 60, minute=minute % 60)
+    def native_value(self) -> time | None:
+        return _schedule_time(
+            self.client.state.schedule_draft_start_minutes[self._day],
+            self.client.state.schedule_draft_duration_minutes[self._day],
+            self._is_stop,
+        )
 
     async def async_set_value(self, value: time) -> None:
         minute = value.hour * 60 + value.minute

@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.3.5** (release assets and live validation pending).
+- Current source: **v0.3.6** (test build; release assets not created).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,22 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.3.6 - 2026-11-28 (test build)
+
+#### Fixed
+
+- Prevent invalid repeated-schedule readbacks from raising an out-of-range time
+  error and stopping the Bluetooth packet worker (issue #1). Reject unsupported
+  day flags and invalid enabled-day start/duration values before changing state;
+  preserve the previous schedule and pending edits without confirming a write.
+- Ignore unused out-of-range time fields in disabled schedule records. Schedule
+  time entities return unknown for invalid draft values instead of raising or
+  wrapping an invalid start into a plausible time.
+- Add regression coverage for the reported hour-93 failure, continued heartbeat
+  processing, pending-write verification, disabled records and valid boundaries.
+  Fixtures are synthetic: the reported firmware's raw response is unavailable,
+  so its schedule encoding and real-hardware compatibility remain unverified.
 
 ### v0.3.5 - 2026-11-28 (source update; live validation pending)
 

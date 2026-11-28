@@ -641,7 +641,16 @@ class OcularEvseClient:
                 self.state.configured_current = data[1]
             self.state.last_command_result = f"Current response: action={data[0]}, current={data[1]} A"
         elif command == CMD_REPEATED_SCHEDULE_RESPONSE:
-            schedule = parse_repeated_schedule(data)
+            try:
+                schedule = parse_repeated_schedule(data)
+            except ValueError as err:
+                # A bad optional schedule must not tear down an otherwise live
+                # telemetry session. Keep confirmed state and pending edits;
+                # do not acknowledge a write or complete a refresh with bad data.
+                self.state.last_command_result = f"Ignored invalid repeated schedule response: {err}"
+                _LOGGER.warning("Ignored invalid repeated schedule response: %s", err)
+                self._notify()
+                return
             enabled_days = schedule["enabled_days"]
             self.state.schedule_enabled_days = enabled_days
             records = schedule["records"]
@@ -649,7 +658,9 @@ class OcularEvseClient:
             durations = list(self.state.schedule_duration_minutes_by_day)
             for day, record in enumerate(records):
                 if record["enabled"] or not self.state.schedule_available:
-                    starts[day] = int(record["start_minute"])
+                    candidate_start = int(record["start_minute"])
+                    if 0 <= candidate_start < 24 * 60:
+                        starts[day] = candidate_start
                     candidate_duration = int(record["duration_minutes"])
                     if 1 <= candidate_duration <= 24 * 60:
                         durations[day] = candidate_duration
@@ -658,7 +669,9 @@ class OcularEvseClient:
             # A disabled charger response clears its time fields. Preserve the
             # last desired times in memory so the schedule can be re-enabled.
             if any(enabled_days) or not self.state.schedule_available:
-                self.state.schedule_start_minute = schedule["start_minute"]
+                start = int(schedule["start_minute"])
+                if 0 <= start < 24 * 60:
+                    self.state.schedule_start_minute = start
                 duration = schedule["duration_minutes"]
                 if 1 <= duration <= 24 * 60:
                     self.state.schedule_duration_minutes = duration

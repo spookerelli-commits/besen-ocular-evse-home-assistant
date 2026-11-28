@@ -334,11 +334,23 @@ def parse_repeated_schedule(data: bytes) -> dict[str, object]:
     records: list[dict[str, int | bool]] = []
     for day in range(SCHEDULE_DAY_COUNT):
         offset = 1 + day * SCHEDULE_RECORD_SIZE
+        status = data[offset]
+        start_minute = u16(data, offset + 1)
+        duration_minutes = u16(data, offset + 3)
+        if status not in (SCHEDULE_DISABLED, SCHEDULE_ENABLED):
+            raise ValueError(f"invalid repeated schedule day {day + 1} enable flag")
+        # Disabled time fields are unused and may contain cleared/sentinel data.
+        # Do not reinterpret an enabled record from an unverified firmware layout.
+        if status == SCHEDULE_ENABLED:
+            if not 0 <= start_minute < 24 * 60:
+                raise ValueError(f"invalid repeated schedule day {day + 1} start minute")
+            if not 1 <= duration_minutes <= 24 * 60:
+                raise ValueError(f"invalid repeated schedule day {day + 1} duration")
         records.append({
-            "enabled": data[offset] == SCHEDULE_ENABLED,
-            "status": data[offset],
-            "start_minute": u16(data, offset + 1),
-            "duration_minutes": u16(data, offset + 3),
+            "enabled": status == SCHEDULE_ENABLED,
+            "status": status,
+            "start_minute": start_minute,
+            "duration_minutes": duration_minutes,
         })
     enabled_days = tuple(bool(record["enabled"]) for record in records)
     representative = next((record for record in records if record["enabled"]), records[0])

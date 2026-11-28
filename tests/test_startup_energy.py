@@ -32,7 +32,7 @@ class SensorEntity(Entity):
     pass
 
 
-def load_integration():
+def load_integration(include_time=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -50,6 +50,7 @@ def load_integration():
            establish_connection=AsyncMock())
     module("homeassistant")
     module("homeassistant.components", bluetooth=Mock())
+    module("homeassistant.components.time", TimeEntity=type("TimeEntity", (Entity,), {}))
     module("homeassistant.components.sensor", SensorEntity=SensorEntity,
            SensorEntityDescription=SensorDescription,
            SensorDeviceClass=SimpleNamespace(**{k: k.lower() for k in
@@ -75,10 +76,13 @@ def load_integration():
         client = importlib.import_module("energy_test_integration.client")
         sensor = importlib.import_module("energy_test_integration.sensor")
         protocol = importlib.import_module("energy_test_integration.protocol")
+        time_entities = importlib.import_module("energy_test_integration.time") if include_time else None
     # Do not leave fake modules behind for other tests or a real HA test suite.
     for name in tuple(sys.modules):
         if name.startswith("energy_test_integration."):
             del sys.modules[name]
+    if include_time:
+        return client, sensor, protocol, time_entities
     return client, sensor, protocol
 
 

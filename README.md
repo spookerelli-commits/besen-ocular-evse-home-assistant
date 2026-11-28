@@ -103,7 +103,9 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-The v0.3.5 source changes require further live validation before deployment.
+Current source is **v0.3.6**, a test build containing the issue #1 schedule-readback
+crash fix. Startup and normal readbacks have been checked on the development
+charger; the affected firmware's schedule encoding remains unverified.
 Use lifetime **Total energy** for consumption bars. **Session energy** resets
 between charges; the newest completed record provides a session summary.
 See the guide for measurement freshness, updated session-statistics semantics
