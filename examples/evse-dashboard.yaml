@@ -44,7 +44,7 @@
               "icon_tap_action": {
                 "action": "more-info"
               },
-              "name": "Charger session connected"
+              "name": "Charger Bluetooth connected"
             },
             {
               "type": "tile",

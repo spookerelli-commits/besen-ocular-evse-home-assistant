@@ -21,6 +21,11 @@ charger have not been exercised with this example yet.
 | Schedules | Confirmed master state, seven weekday drafts, all-days draft times, Apply/Discard/Refresh, once-off controls |
 | Diagnostics | Connection health, packet age, sampled RSSI, reconnects, clock context, protocol details and errors |
 
+**Charger Bluetooth connected** means Home Assistant has connected and
+authenticated with the charger. It does not indicate that a vehicle is plugged
+in or charging. Check **Vehicle plugged in**, charger **Status**, and actual
+**Power** / **Charge current** separately.
+
 The complete example is [examples/evse-dashboard.yaml](../examples/evse-dashboard.yaml).
 It uses **JSON syntax, which is also valid YAML**, allowing strict validation
 with Python's standard library. You can paste it into HA's YAML/raw editor;
