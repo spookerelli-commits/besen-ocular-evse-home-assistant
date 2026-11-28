@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Latest release: **v0.3.2** (field-test release).
+- Latest release: **v0.3.4** (local regression-tested; live validation pending).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,56 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.3.4 - 2026-11-14
+
+#### Fixed
+
+- Initialize lifetime **Total energy** as unknown until the first genuine
+  AC-status measurement. Authentication before telemetry no longer exposes a
+  synthetic zero that can inflate Home Assistant energy statistics.
+- Preserve genuine decoded zero readings, `total_increasing` metadata, entity
+  unique IDs and the last measured lifetime total across BLE reconnects.
+
+#### Tests
+
+- Add five regression tests exercising the production client, packet parser
+  and sensor with HA/BLE boundaries stubbed: startup/login, heartbeat
+  authentication, both AC-status variants with genuine zero, reconnect/reload,
+  and truncated AC status. Four fail against v0.3.3 and pass with this fix.
+- All previous 33 tests remain in place. Clock, schedule and BLE control logic
+  are unchanged.
+
+This prevents future startup spikes; it does not repair existing statistics.
+Review and correct an existing outlier separately using Home Assistant's
+Statistics adjustment tools. Live restart/reload validation remains pending.
+
+### v0.3.3 — 2026-11-13
+
+#### Fixed
+
+- Automatically synchronize the charger wall clock after a successful BLE
+  connection once a fresh idle status has been received.
+- Detect changes to Home Assistant's local UTC offset, including daylight-saving
+  transitions, and queue a clock correction.
+- Use Home Assistant's configured local timezone when building the clock-setting
+  payload instead of relying on the Python process timezone.
+
+#### Added
+
+- Daily charger-clock maintenance as a fallback for missed offset-change events.
+- Safe deferral of automatic clock writes while charging, followed by an
+  automatic attempt when the charger reports idle.
+- Compare new charging-session end times with Home Assistant wall time. A
+  difference over two minutes queues a clock correction; historical/replayed
+  records are excluded from the comparison.
+- **Charger clock difference** and **Last clock synchronization** diagnostics.
+  The clock-difference attributes show the observation time, synchronization
+  status and reason.
+- Persist the last successful clock-synchronization time across Home Assistant
+  restarts.
+
+The manual **Synchronize charger time** action remains available.
 
 ### v0.3.2 — 2026-08-27
 

@@ -18,7 +18,7 @@ Recommended repository name: `ocular-evse-home-assistant`.
 After pushing:
 
 1. Enable GitHub Actions and confirm the **Tests** workflow passes.
-2. Create a `v0.3.2` release from the supplied install ZIP.
+2. Create a `v0.3.4` release from the supplied install ZIP.
 3. Add the repository to HACS as a custom integration for field testing.
 4. Keep the release marked pre-release until another charger/firmware is
    confirmed.

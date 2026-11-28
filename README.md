@@ -40,7 +40,10 @@ detailed acknowledgement and [LICENSE](LICENSE) for the licence.
 - Seven independent charger-stored weekday schedules
 - Staged schedule edits with exact seven-record write/readback verification
 - Charger-stored once-off delay, duration and energy limit
+- Automatic charger-clock maintenance after connection, daily and across
+  daylight-saving changes, deferred safely while charging
 - Manual charger-clock synchronisation while idle
+- Charging-record clock-drift comparison and last-sync diagnostics
 - Charging-session records and a vehicle-plugged-in sensor
 - Connection, packet, unknown-command and schedule diagnostics
 - Local-midnight reset of the daily reconnect counter
@@ -100,7 +103,22 @@ devices to reduce clutter:
 - **Repeated charging** — all-days and weekday schedule controls, Apply daily
   schedule, discard, refresh and verification state
 - **Once-off charging** — delay, duration, energy limit and start action
-- **Diagnostics** — Bluetooth health, RSSI, packets, reconnects and errors
+- **Diagnostics** — Bluetooth health, RSSI, packets, reconnects, charger-clock
+  difference, last clock synchronization and errors
+
+## Charger clock
+
+The charger stores repeated schedules against its own wall clock. The
+integration synchronizes that clock after each BLE connection and at least once
+per local day. It also detects a change to Home Assistant's UTC offset, such as
+the start or end of daylight saving, and queues another synchronization.
+
+The confirmed clock-setting command is only used while the charger reports an
+idle output. If a synchronization becomes due during charging, it remains
+pending and is sent after the charger next reports idle. Completed charging
+records provide a separate wall-clock comparison; differences over two minutes
+also queue a correction. The manual **Synchronize charger time** button remains
+available.
 
 ## Repeated charging
 

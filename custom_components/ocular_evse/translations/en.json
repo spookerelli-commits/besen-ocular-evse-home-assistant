@@ -73,6 +73,8 @@
       "reconnect_count": {"name": "Reconnects today"},
       "last_reconnect": {"name": "Last reconnect"},
       "integration_health": {"name": "Integration health"},
+      "charger_clock_difference": {"name": "Charger clock difference"},
+      "last_clock_sync": {"name": "Last clock synchronization"},
       "schedule_draft": {"name": "Schedule changes pending"},
       "last_disconnect_reason": {"name": "Last disconnect reason"},
       "last_connection_error": {"name": "Last connection error"},

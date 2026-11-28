@@ -19,9 +19,11 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .clock import CLOCK_DRIFT_THRESHOLD_SECONDS, charging_record_clock_difference
 from .const import (
     BLE_WRITE_TIMEOUT_SECONDS, BLUETOOTH_PATH_RETRY_SECONDS,
     BLUETOOTH_PATH_STARTUP_GRACE_SECONDS, CONTROL_COOLDOWN_SECONDS,
+    CLOCK_SYNC_RETRY_SECONDS,
     HEARTBEAT_TIMEOUT_SECONDS,
     MAX_CURRENT, MIN_CURRENT,
     LOGIN_RESPONSE_TIMEOUT_SECONDS, OPERATIONAL_STALE_SECONDS,
@@ -95,7 +97,7 @@ class ChargerState:
     raw_output_state_source: str = "None"
     raw_protocol_state_source: str = "None"
     power: int = 0
-    total_energy: float = 0.0
+    total_energy: float | None = None
     session_energy: float = 0.0
     session_duration: int = 0
     session_max_current: int = 0
@@ -144,6 +146,11 @@ class ChargerState:
     last_connection_error: str = "None"
     last_connection_error_time: datetime | None = None
     schedule_last_verified: datetime | None = None
+    charger_clock_difference: int | None = None
+    last_clock_check: datetime | None = None
+    last_clock_sync: datetime | None = None
+    clock_sync_status: str = "Not yet synchronized"
+    clock_sync_reason: str = "None"
     last_charging_record: str = "None"
     last_charging_record_data: dict[str, object] = field(default_factory=dict)
     integration_health: str = "Starting"
@@ -189,6 +196,13 @@ class OcularEvseClient:
         self._start_response_result: tuple[int, int, int] | None = None
         self._time_response = asyncio.Event()
         self._time_response_success: bool | None = None
+        self._clock_sync_lock = asyncio.Lock()
+        self._clock_sync_task: asyncio.Task[None] | None = None
+        self._clock_sync_pending = False
+        self._clock_sync_pending_reason = "None"
+        self._clock_sync_retry_after = 0.0
+        self._last_local_utc_offset: int | None = None
+        self._fresh_output_state = False
         self._session_health = SessionHealth(
             packet_timeout=HEARTBEAT_TIMEOUT_SECONDS,
             operational_stale=OPERATIONAL_STALE_SECONDS,
@@ -200,6 +214,7 @@ class OcularEvseClient:
         self._session_sync_done = False
         self._startup_grace_complete = False
         self._remove_midnight_listener: Callable[[], None] | None = None
+        self._remove_clock_listener: Callable[[], None] | None = None
 
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._listeners.add(listener)
@@ -241,6 +256,10 @@ class OcularEvseClient:
         if isinstance(last_reconnect, str):
             with suppress(ValueError):
                 self.state.last_reconnect = datetime.fromisoformat(last_reconnect)
+        last_clock_sync = diagnostics.get("last_clock_sync")
+        if isinstance(last_clock_sync, str):
+            with suppress(ValueError):
+                self.state.last_clock_sync = datetime.fromisoformat(last_clock_sync)
 
     def _save_diagnostics(self) -> None:
         self._diagnostics_store.async_delay_save(
@@ -250,6 +269,10 @@ class OcularEvseClient:
                 "last_reconnect": (
                     self.state.last_reconnect.isoformat()
                     if self.state.last_reconnect else None
+                ),
+                "last_clock_sync": (
+                    self.state.last_clock_sync.isoformat()
+                    if self.state.last_clock_sync else None
                 ),
             },
             1,
@@ -275,13 +298,31 @@ class OcularEvseClient:
         if self._roll_daily_reconnect_count():
             self._notify()
 
-    def _publish_charging_record(self, record: dict[str, object]) -> None:
+    def _handle_clock_maintenance(self, now: datetime) -> None:
+        """Detect local UTC-offset changes and provide a daily fallback sync."""
+        offset = now.utcoffset()
+        offset_seconds = int(offset.total_seconds()) if offset else 0
+        if (
+            self._last_local_utc_offset is not None
+            and offset_seconds != self._last_local_utc_offset
+        ):
+            self._request_clock_sync("Home Assistant UTC offset changed")
+        self._last_local_utc_offset = offset_seconds
+        last_sync = self.state.last_clock_sync
+        if (
+            last_sync is None
+            or dt_util.as_local(last_sync).date() != now.date()
+        ):
+            self._request_clock_sync("Daily clock maintenance")
+        self._schedule_clock_sync_attempt()
+
+    def _publish_charging_record(self, record: dict[str, object]) -> bool:
         record_id = str(record.get("charge_id") or "")
         dedupe_key = record_id or repr(sorted(record.items()))
         self.state.last_charging_record = record_id or "Unknown session"
         self.state.last_charging_record_data = record
         if dedupe_key in self._seen_charging_records:
-            return
+            return False
         self._seen_charging_records.add(dedupe_key)
         self._charging_records.append(record)
         self._charging_records = self._charging_records[-100:]
@@ -290,6 +331,7 @@ class OcularEvseClient:
         )
         for listener in tuple(self._charging_record_listeners):
             listener(record)
+        return True
 
     def _notify(self) -> None:
         if self.state.raw_protocol_state == 14 and self.state.raw_output_state == 2:
@@ -302,6 +344,9 @@ class OcularEvseClient:
             listener()
 
     async def start(self) -> None:
+        local_now = dt_util.now()
+        offset = local_now.utcoffset()
+        self._last_local_utc_offset = int(offset.total_seconds()) if offset else 0
         if self._remove_midnight_listener is None:
             self._remove_midnight_listener = async_track_time_change(
                 self.hass,
@@ -310,14 +355,29 @@ class OcularEvseClient:
                 minute=0,
                 second=0,
             )
+        if self._remove_clock_listener is None:
+            self._remove_clock_listener = async_track_time_change(
+                self.hass,
+                self._handle_clock_maintenance,
+                minute=5,
+                second=0,
+            )
         if self._runner is None:
             self._runner = self.hass.async_create_background_task(self._run(), "ocular_evse_ble")
 
     async def stop(self) -> None:
+        if self._remove_clock_listener is not None:
+            self._remove_clock_listener()
+            self._remove_clock_listener = None
         if self._remove_midnight_listener is not None:
             self._remove_midnight_listener()
             self._remove_midnight_listener = None
         self._stop.set()
+        if self._clock_sync_task is not None:
+            self._clock_sync_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._clock_sync_task
+            self._clock_sync_task = None
         if self._runner:
             self._runner.cancel()
             with suppress(asyncio.CancelledError):
@@ -391,6 +451,7 @@ class OcularEvseClient:
             self._packet_queue.get_nowait()
             self._packet_queue.task_done()
         self._session_sync_done = False
+        self._fresh_output_state = False
         self.state.authenticated = False
         self._client = await establish_connection(
             BleakClientWithServiceCache,
@@ -413,6 +474,8 @@ class OcularEvseClient:
         self.state.connected_since = datetime.now(timezone.utc)
         self.state.integration_health = "Connected; authenticating"
         self._session_health.connection_started(time.monotonic())
+        self._clock_sync_retry_after = 0.0
+        self._request_clock_sync("Bluetooth connection established")
         _LOGGER.debug("Bluetooth connection established; notifications enabled")
         self._notify()
         while self._client.is_connected and not disconnected.is_set() and not self._stop.is_set():
@@ -550,10 +613,12 @@ class OcularEvseClient:
             self.state.raw_plug_state_source = source
             self.state.raw_output_state_source = source
             self.state.raw_protocol_state_source = source
+            self._fresh_output_state = True
             # Publish decoded measurements before a potentially slow BLE ACK.
             self._notify()
             if command == CMD_AC_STATUS:
                 await self._send(CMD_AC_STATUS_ACK, b"\x00")
+            self._schedule_clock_sync_attempt()
             return
         elif command in (CMD_CHARGE_STATUS, CMD_CHARGE_STATUS_ALTERNATE):
             for key, value in parse_charge_status(data).items():
@@ -643,7 +708,22 @@ class OcularEvseClient:
                     )
         elif command in (CMD_MANUAL_CHARGING_RECORD, CMD_SCHEDULED_CHARGING_RECORD):
             record = parse_charging_record(data, command)
-            self._publish_charging_record(record)
+            clock_difference = charging_record_clock_difference(
+                record.get("end_time") if isinstance(record.get("end_time"), str) else None,
+                dt_util.now(),
+            )
+            if clock_difference is not None:
+                record["clock_difference_seconds"] = clock_difference
+            is_new_record = self._publish_charging_record(record)
+            if is_new_record and clock_difference is not None:
+                self.state.charger_clock_difference = clock_difference
+                self.state.last_clock_check = now_utc
+                if abs(clock_difference) > CLOCK_DRIFT_THRESHOLD_SECONDS:
+                    self._request_clock_sync(
+                        "Charging record clock difference exceeded two minutes"
+                    )
+                else:
+                    self.state.clock_sync_status = "Charging record clock is within tolerance"
             self.state.last_command_result = (
                 f"Charging record received: {record['charge_id']}"
             )
@@ -655,6 +735,7 @@ class OcularEvseClient:
                 else CMD_SCHEDULED_CHARGING_RECORD_ACK
             )
             await self._send(ack_command, charging_record_ack_payload(data))
+            self._schedule_clock_sync_attempt()
             return
         elif command == CMD_CHARGE_START_RESPONSE and len(data) >= 5:
             self._start_response_result = (data[2], data[3], data[4])
@@ -684,6 +765,7 @@ class OcularEvseClient:
             await self._send(CMD_SET_GET_OUTPUT_CURRENT, output_current_payload())
             await self._send(CMD_REQUEST_CHARGE_STATUS)
             await self._send(CMD_SET_GET_REPEATED_SCHEDULE, repeated_schedule_payload())
+            self._schedule_clock_sync_attempt()
         except Exception:
             self._session_sync_done = False
             raise
@@ -933,25 +1015,94 @@ class OcularEvseClient:
         )
         await self._write_schedule_records(records)
 
+    def _request_clock_sync(self, reason: str) -> None:
+        """Queue a clock sync without interrupting an active charge."""
+        if not self._clock_sync_pending:
+            self._clock_sync_pending_reason = reason
+        self._clock_sync_pending = True
+        self.state.clock_sync_reason = self._clock_sync_pending_reason
+        self.state.clock_sync_status = (
+            "Deferred until charging stops"
+            if self.state.raw_output_state == 1
+            else "Pending"
+        )
+        self._notify()
+
+    def _schedule_clock_sync_attempt(self) -> None:
+        """Start one automatic sync task when the charger is known to be idle."""
+        if (
+            not self._clock_sync_pending
+            or not self.state.authenticated
+            or not self._fresh_output_state
+            or self.state.raw_output_state != 2
+            or time.monotonic() < self._clock_sync_retry_after
+            or (
+                self._clock_sync_task is not None
+                and not self._clock_sync_task.done()
+            )
+        ):
+            if self._clock_sync_pending and self.state.raw_output_state == 1:
+                self.state.clock_sync_status = "Deferred until charging stops"
+            return
+        reason = self._clock_sync_pending_reason
+        self._clock_sync_task = self.hass.async_create_background_task(
+            self._automatic_clock_sync(reason),
+            "ocular_evse_clock_sync",
+        )
+
+    async def _automatic_clock_sync(self, reason: str) -> None:
+        """Run a queued clock sync and retain it for retry after transient errors."""
+        try:
+            await self._synchronize_time(reason)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            self._clock_sync_retry_after = (
+                time.monotonic() + CLOCK_SYNC_RETRY_SECONDS
+            )
+            self.state.clock_sync_status = f"Automatic synchronization failed: {err}"
+            _LOGGER.debug("Automatic charger clock synchronization failed: %s", err)
+            self._notify()
+
     async def synchronize_time(self) -> None:
+        """Manually set the charger wall clock."""
+        await self._synchronize_time("Manual synchronization")
+
+    async def _synchronize_time(self, reason: str) -> None:
         """Set charger wall clock using the captured OCPP Set Tool command."""
         if not self.state.authenticated:
             raise BleakError("Charger is not authenticated")
         if self.state.raw_output_state == 1:
             raise BleakError("Charger clock can only be synchronized while idle")
-        self._time_response.clear()
-        self._time_response_success = None
-        now = datetime.now().astimezone()
-        await self._send(CMD_SET_TIME, set_time_payload(now))
-        try:
-            await asyncio.wait_for(self._time_response.wait(), timeout=10)
-        except TimeoutError as err:
-            self.state.last_command_result = "Charger did not confirm clock synchronization"
+        async with self._clock_sync_lock:
+            self._time_response.clear()
+            self._time_response_success = None
+            local_now = dt_util.now()
+            await self._send(CMD_SET_TIME, set_time_payload(local_now))
+            try:
+                await asyncio.wait_for(self._time_response.wait(), timeout=10)
+            except TimeoutError as err:
+                self.state.last_command_result = (
+                    "Charger did not confirm clock synchronization"
+                )
+                self._notify()
+                raise BleakError(
+                    "Charger did not confirm clock synchronization"
+                ) from err
+            if not self._time_response_success:
+                self._notify()
+                raise BleakError("Charger rejected clock synchronization")
+            synced_at = datetime.now(timezone.utc)
+            self.state.last_clock_sync = synced_at
+            self.state.last_clock_check = synced_at
+            self.state.charger_clock_difference = 0
+            self.state.clock_sync_status = "Synchronized"
+            self.state.clock_sync_reason = reason
+            self._clock_sync_pending = False
+            self._clock_sync_pending_reason = "None"
+            self._clock_sync_retry_after = 0.0
+            self._save_diagnostics()
             self._notify()
-            raise BleakError("Charger did not confirm clock synchronization") from err
-        if not self._time_response_success:
-            self._notify()
-            raise BleakError("Charger rejected clock synchronization")
 
     async def _disconnect(self) -> None:
         self._session_sync_done = False

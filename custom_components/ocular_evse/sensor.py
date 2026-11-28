@@ -47,6 +47,8 @@ SENSORS = (
     OcularSensorDescription(key="reconnect_count", translation_key="reconnect_count", state_attr="reconnect_count", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_reconnect", translation_key="last_reconnect", state_attr="last_reconnect", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="integration_health", translation_key="integration_health", state_attr="integration_health", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
+    OcularSensorDescription(key="charger_clock_difference", translation_key="charger_clock_difference", state_attr="charger_clock_difference", native_unit_of_measurement=UnitOfTime.SECONDS, state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
+    OcularSensorDescription(key="last_clock_sync", translation_key="last_clock_sync", state_attr="last_clock_sync", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="schedule_draft", translation_key="schedule_draft", state_attr="schedule_draft_dirty", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_REPEATED),
     OcularSensorDescription(key="last_disconnect_reason", translation_key="last_disconnect_reason", state_attr="last_disconnect_reason", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_connection_error", translation_key="last_connection_error", state_attr="last_connection_error", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
@@ -114,6 +116,14 @@ class OcularSensor(OcularEntity, SensorEntity):
             occurred = self.client.state.last_connection_error_time
             return {
                 "occurred_at": None if occurred is None else occurred.isoformat(),
+            }
+        if self.entity_description.state_attr == "charger_clock_difference":
+            checked = self.client.state.last_clock_check
+            return {
+                "meaning": "charger wall clock minus Home Assistant wall clock",
+                "checked_at": None if checked is None else checked.isoformat(),
+                "status": self.client.state.clock_sync_status,
+                "reason": self.client.state.clock_sync_reason,
             }
         if self.entity_description.state_attr == "last_charging_record":
             return dict(self.client.state.last_charging_record_data)
