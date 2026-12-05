@@ -78,6 +78,7 @@
       "errors": {"name": "Errors"},
       "last_command_result": {"name": "Last command result"},
       "rssi": {"name": "Bluetooth signal at connection"},
+      "advertisement_rssi": {"name": "Bluetooth advertisement signal"},
       "last_packet_received": {"name": "Last packet received"},
       "last_operational_packet_received": {"name": "Last operational packet received"},
       "last_packet_type": {"name": "Last packet type"},

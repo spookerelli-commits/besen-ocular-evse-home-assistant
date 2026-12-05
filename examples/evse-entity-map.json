@@ -35,6 +35,7 @@
   "sensor.evse_raw_protocol_state": "",
   "sensor.evse_reconnect_count": "",
   "sensor.evse_rssi": "",
+  "sensor.evse_advertisement_rssi": "",
   "sensor.evse_schedule_draft": "",
   "sensor.evse_schedule_last_received": "",
   "sensor.evse_schedule_last_verified": "",

@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.3.7** (source update; release assets not created).
+- Current source: **v0.3.9** (live hardware validation pending).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,39 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.3.9 - 2026-12-05 (live hardware validation pending)
+
+#### Fixed
+
+- Remove the integration's 6 A input minimum: Current limit now accepts 0–32 A
+  in 1 A steps so solar automations can request native zero-current suspension
+  and restore a positive limit using the same current-setting command.
+- Accept 0 A current readbacks, including after reconnect, instead of retaining
+  a stale positive limit. Keep the 32 A upper bound, entity identity, protocol
+  framing, write timeouts and separate start/stop cooldown unchanged.
+- Add real number/client/protocol regressions for zero writes and readbacks,
+  restoring a positive limit, bounds, invalid readback and failed-write state.
+  Tests verify command behaviour; live suspend/resume validation is pending.
+
+Includes the v0.3.8 advertisement-signal diagnostics below.
+
+### v0.3.8 - 2026-11-29 (local revision; live validation pending)
+
+#### Added
+
+- Add **Bluetooth advertisement signal**, using passive HA advertisement updates
+  and a 15-second cache/freshness refresh. Include reporting proxy/source,
+  last-seen time, observation age and stale status. Mark the numeric reading
+  unknown after 120 seconds without a fresh observation; cached/replayed data
+  retains its original age. No active scans, GATT polling or forced reconnects.
+- Keep **Bluetooth signal at connection** and its existing entity identity.
+  Advertisement RSSI is separate from active-connection RSSI; reporting proxies
+  may differ, and connected chargers may stop advertising altogether.
+- Extend the generic dashboard example, blank entity map and GUI instructions.
+  Existing dashboards are not changed automatically.
+- Add regression coverage for freshness, stale/replayed/invalid observations,
+  proxy changes, passive subscription, event-loop callbacks and unload cleanup.
 
 ### v0.3.7 - 2026-11-29
 

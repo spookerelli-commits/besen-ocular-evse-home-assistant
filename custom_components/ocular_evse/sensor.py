@@ -1,8 +1,14 @@
 """Sensors for Ocular EVSE."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import math
+import time
 from typing import Any
+
+from homeassistant.components import bluetooth
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_time_interval
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
 from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
@@ -42,6 +48,7 @@ SENSORS = (
     OcularSensorDescription(key="errors", translation_key="errors", state_attr="errors", entity_category=EntityCategory.DIAGNOSTIC, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_command_result", translation_key="last_command_result", state_attr="last_command_result", entity_category=EntityCategory.DIAGNOSTIC, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="rssi", translation_key="rssi", state_attr="rssi", native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT, device_class=SensorDeviceClass.SIGNAL_STRENGTH, state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC, device_group=DEVICE_DIAGNOSTICS),
+    OcularSensorDescription(key="advertisement_rssi", translation_key="advertisement_rssi", state_attr="advertisement_rssi", native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT, device_class=SensorDeviceClass.SIGNAL_STRENGTH, state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_packet_received", translation_key="last_packet_received", state_attr="last_packet_received", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_operational_packet_received", translation_key="last_operational_packet_received", state_attr="last_operational_packet_received", device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
     OcularSensorDescription(key="last_packet_type", translation_key="last_packet_type", state_attr="last_packet_type", entity_category=EntityCategory.DIAGNOSTIC, always_available=True, device_group=DEVICE_DIAGNOSTICS),
@@ -63,7 +70,11 @@ SENSORS = (
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     client = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(OcularSensor(client, description) for description in SENSORS)
+    async_add_entities(
+        OcularAdvertisementSignalSensor(client, description)
+        if description.key == "advertisement_rssi" else OcularSensor(client, description)
+        for description in SENSORS
+    )
 
 
 class OcularSensor(OcularEntity, SensorEntity):
@@ -159,3 +170,100 @@ class OcularSensor(OcularEntity, SensorEntity):
                 "duration_minutes": list(state.schedule_draft_duration_minutes),
             }
         return None
+
+
+ADVERTISEMENT_STALE_SECONDS = 120
+ADVERTISEMENT_REFRESH_SECONDS = 15
+
+
+@dataclass(frozen=True)
+class _SignalSample:
+    rssi: int
+    source: str
+    proxy_name: str
+    observed_at: datetime
+    monotonic_time: float
+
+
+class OcularAdvertisementSignalSensor(OcularSensor):
+    """Track HA's selected advertisement observation, not connected-link RSSI."""
+
+    def __init__(self, client, description) -> None:
+        super().__init__(client, description)
+        self._sample: _SignalSample | None = None
+
+    def _age(self) -> float | None:
+        if self._sample is None:
+            return None
+        return max(0.0, time.monotonic() - self._sample.monotonic_time)
+
+    @property
+    def native_value(self) -> int | None:
+        age = self._age()
+        if age is None or age >= ADVERTISEMENT_STALE_SECONDS:
+            return None
+        return self._sample.rssi
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        sample = self._sample
+        age = self._age()
+        return {
+            "measurement_basis": "HA-selected Bluetooth advertisement; not active connection RSSI",
+            "source": sample.source if sample else None,
+            "proxy_name": sample.proxy_name if sample else None,
+            "last_seen": sample.observed_at.isoformat() if sample else None,
+            "age_seconds": round(age, 1) if age is not None else None,
+            "stale": age is None or age >= ADVERTISEMENT_STALE_SECONDS,
+            "stale_after_seconds": ADVERTISEMENT_STALE_SECONDS,
+            "last_observed_rssi": sample.rssi if sample else None,
+        }
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(bluetooth.async_register_callback(
+            self.hass, self._advertisement_received,
+            {"address": self.client.address, "connectable": False},
+            bluetooth.BluetoothScanningMode.PASSIVE,
+        ))
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._refresh_signal,
+            timedelta(seconds=ADVERTISEMENT_REFRESH_SECONDS),
+        ))
+        self._refresh_signal()
+
+    @callback
+    def _advertisement_received(self, service_info, _change) -> None:
+        if self._accept_observation(service_info):
+            self.async_write_ha_state()
+
+    @callback
+    def _refresh_signal(self, _now: datetime | None = None) -> None:
+        # A cache read never advances last_seen unless HA has a newer observation.
+        info = bluetooth.async_last_service_info(
+            self.hass, self.client.address, connectable=False,
+        )
+        changed = self._accept_observation(info)
+        if changed or self._sample is not None:
+            self.async_write_ha_state()
+
+    def _accept_observation(self, info) -> bool:
+        if info is None or info.address.upper() != self.client.address.upper():
+            return False
+        now = time.monotonic()
+        observed = info.time
+        if (type(info.rssi) is not int or not -127 <= info.rssi <= 20
+                or not isinstance(observed, (int, float)) or isinstance(observed, bool)
+                or not math.isfinite(observed) or observed < 0 or observed > now + 1
+                or not isinstance(info.source, str) or not info.source):
+            return False
+        if self._sample is not None and observed <= self._sample.monotonic_time:
+            return False
+        scanner = bluetooth.async_scanner_by_source(self.hass, info.source)
+        proxy_name = scanner.name if scanner is not None else info.source
+        self._sample = _SignalSample(
+            info.rssi, info.source, proxy_name,
+            datetime.now(timezone.utc) - timedelta(seconds=max(0.0, now - observed)),
+            observed,
+        )
+        return True

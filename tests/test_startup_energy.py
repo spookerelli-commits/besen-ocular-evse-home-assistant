@@ -38,7 +38,7 @@ def callback(func):
     return func
 
 
-def load_integration(include_time=False, include_setup=False):
+def load_integration(include_time=False, include_setup=False, include_number=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -57,6 +57,9 @@ def load_integration(include_time=False, include_setup=False):
     module("homeassistant")
     module("homeassistant.components", bluetooth=Mock())
     module("homeassistant.components.time", TimeEntity=type("TimeEntity", (Entity,), {}))
+    module("homeassistant.components.number", NumberEntity=type("NumberEntity", (Entity,), {}),
+           NumberDeviceClass=SimpleNamespace(CURRENT="current"),
+           NumberMode=SimpleNamespace(BOX="box"))
     module("homeassistant.components.sensor", SensorEntity=SensorEntity,
            SensorEntityDescription=SensorDescription,
            SensorDeviceClass=SimpleNamespace(**{k: k.lower() for k in
@@ -76,7 +79,8 @@ def load_integration(include_time=False, include_setup=False):
     module("homeassistant.helpers.entity", Entity=Entity,
            EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))
     module("homeassistant.helpers.device_registry", DeviceInfo=dict, async_get=Mock())
-    module("homeassistant.helpers.event", async_track_time_change=Mock())
+    module("homeassistant.helpers.event", async_track_time_change=Mock(),
+           async_track_time_interval=Mock())
     module("homeassistant.helpers.storage", Store=Mock(side_effect=lambda *_args: Mock()))
     module("homeassistant.util", dt=SimpleNamespace(now=lambda: datetime.now(timezone.utc)))
     with patch.dict(sys.modules, modules):
@@ -84,6 +88,7 @@ def load_integration(include_time=False, include_setup=False):
         sensor = importlib.import_module("energy_test_integration.sensor")
         protocol = importlib.import_module("energy_test_integration.protocol")
         time_entities = importlib.import_module("energy_test_integration.time") if include_time else None
+        number_entities = importlib.import_module("energy_test_integration.number") if include_number else None
         if include_setup:
             spec = importlib.util.spec_from_file_location(
                 "energy_test_integration.setup", Path(package.__path__[0]) / "__init__.py")
@@ -99,6 +104,8 @@ def load_integration(include_time=False, include_setup=False):
         return client, sensor, protocol, setup
     if include_time:
         return client, sensor, protocol, time_entities
+    if include_number:
+        return client, sensor, protocol, number_entities
     return client, sensor, protocol
 
 

@@ -64,6 +64,7 @@ related device. Do not rename existing entities just to match this example.
 | `sensor.evse_last_charging_record` | Last charging session |
 | `event.evse_charging_session` | Charging session history |
 | `sensor.evse_rssi` | Bluetooth signal at connection (previously Bluetooth signal) |
+| `sensor.evse_advertisement_rssi` | Bluetooth advertisement signal; new in v0.3.8 |
 | `button.evse_apply_schedule` | Apply daily schedule |
 | `button.evse_discard_schedule` | Discard schedule changes |
 | `button.evse_refresh_schedule` | Refresh schedule from charger |
@@ -174,6 +175,19 @@ example, but the helper catches omissions. Existing registry IDs are preserved.
   Look at actual power/current and status to know whether energy is flowing.
 - **RSSI** is a connection snapshot. `sampled_at` is when HA retrieved the cached
   BLE observation; it is not a continuously measured signal trace.
+- **Bluetooth advertisement signal** updates from HA's selected advertisement
+  observations, including proxies that only forward advertisements. Open its
+  More info attributes for `proxy_name`, `source`, `last_seen`, `age_seconds`
+  and `stale`. Freshness is checked every 15 seconds; the numeric state becomes
+  unknown after 120 seconds without a new observation. Re-reading cached data
+  never refreshes its timestamp. The reporting proxy can differ from the active
+  connection's proxy. The charger may stop advertising while connected, so this
+  sensor cannot provide continuous connected-link RSSI. Unknown periods are
+  expected when observations stop; the last observation remains in attributes.
+  HA records received signal updates normally unless excluded from Recorder.
+- Existing private mappings made before v0.3.8 need the new advertisement-signal
+  placeholder mapped before rendering the updated example. Add it through the
+  GUI to an existing dashboard; installing the integration does not edit it.
 - **Clock difference** is an observation, with `basis` and `checked_at`. After a
   clock-setting acknowledgement, zero is assumed rather than independently read
   back. Comparing record end time with receipt time also includes delivery delay.

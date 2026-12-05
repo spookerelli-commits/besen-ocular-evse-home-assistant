@@ -895,7 +895,7 @@ class OcularEvseClient:
 
     async def set_current(self, amps: int) -> None:
         if not MIN_CURRENT <= amps <= MAX_CURRENT:
-            raise ValueError("Current must be 6–32 A")
+            raise ValueError("Current must be 0–32 A")
         await self._send(CMD_SET_GET_OUTPUT_CURRENT, output_current_payload(amps))
         self.state.configured_current = amps
         self.state.last_command_result = f"Requested current limit {amps} A"

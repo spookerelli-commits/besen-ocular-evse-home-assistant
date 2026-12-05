@@ -37,7 +37,7 @@ detailed acknowledgement and [LICENSE](LICENSE) for the licence.
 - Bluetooth discovery and six-character EVSEMaster PIN authentication
 - ESPHome Bluetooth proxy support
 - Live status, plug state, voltage, current, power, energy and temperature
-- Start/stop control and live 6–32 A current limiting
+- Start/stop control and live 0â€“32 A current limiting, including zero-current suspension
 - Seven independent charger-stored weekday schedules
 - Staged schedule edits with exact seven-record write/readback verification
 - Charger-stored once-off delay, duration and energy limit
@@ -47,6 +47,7 @@ detailed acknowledgement and [LICENSE](LICENSE) for the licence.
 - Charging-record clock-drift comparison and last-sync diagnostics
 - Charging-session records and a vehicle-plugged-in sensor
 - Connection, packet, unknown-command and schedule diagnostics
+- Advertisement signal history with reporting proxy, observation age and stale detection
 - Local-midnight reset of the daily reconnect counter
 
 The repeated schedule continues operating without Home Assistant, Wi-Fi or the
@@ -105,8 +106,14 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.3.7**, adding timer thread-safety fixes, updated device
-linking and clearer BLE timeout diagnostics. Testing on firmware
+Current source is **v0.3.9**, an update restoring **0 A current control**
+for charger-native suspension and resumption in solar automations. The input
+range is now 0â€“32 A; this build awaits live hardware validation.
+It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
+proxy, last-seen time and freshness attributes. This is advertisement RSSI,
+not continuous active-link RSSI, and becomes unknown after 120 seconds without
+a fresh observation. The existing connection snapshot is retained.
+v0.3.7 testing on firmware
 `405.3251.0Q03199` confirmed startup, telemetry, preserved device links and a
 schedule write/readback followed by restoration. Natural clock-maintenance and
 midnight callback validation is still pending; their dispatch is covered by
@@ -122,13 +129,27 @@ and the difference between schedule receipt and write verification.
 Entities retain their established unique IDs but are separated into related
 devices to reduce clutter:
 
-- **BESEN / Ocular EVSE** — live telemetry, manual charging, current limit,
+- **BESEN / Ocular EVSE** â€” live telemetry, manual charging, current limit,
   plug state, clock sync and charging history
-- **Repeated charging** — all-days and weekday schedule controls, Apply daily
+- **Repeated charging** â€” all-days and weekday schedule controls, Apply daily
   schedule, discard, refresh and verification state
-- **Once-off charging** — delay, duration, energy limit and start action
-- **Diagnostics** — Bluetooth health, RSSI, packets, reconnects, charger-clock
+- **Once-off charging** â€” delay, duration, energy limit and start action
+- **Diagnostics** â€” Bluetooth health, RSSI, packets, reconnects, charger-clock
   difference, last clock synchronization and errors
+
+## Current limit and solar charging
+
+The **Current limit** number accepts 0â€“32 A in 1 A steps. For solar control,
+set it to **0 A** to request charger-native suspension, then restore a charging
+current such as 6â€“32 A when sufficient surplus returns. Both actions use the
+existing current-setting command; the integration does not translate zero into
+stop/start commands or create a new session itself. Suspension and resumption
+behaviour depends on the charger firmware and needs validation on your device.
+
+The number shows the configured limit, not measured current or confirmation
+that charging has paused or resumed. Check actual power/current and charger
+status. The separate **Charging** switch still sends explicit stop/start
+commands with the existing 30-second cooldown.
 
 ## Charger clock
 

@@ -690,6 +690,10 @@
                   "name": "Signal sampled at connection"
                 },
                 {
+                  "entity": "sensor.evse_advertisement_rssi",
+                  "name": "Advertisement signal (see source and age)"
+                },
+                {
                   "entity": "sensor.evse_reconnect_count",
                   "name": "Reconnects today"
                 },
