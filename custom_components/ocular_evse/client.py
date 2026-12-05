@@ -220,7 +220,7 @@ class OcularEvseClient:
             operational_timeout=OPERATIONAL_TIMEOUT_SECONDS,
             login_timeout=LOGIN_RESPONSE_TIMEOUT_SECONDS,
         )
-        self._last_control = 0.0
+        self._last_control: float | None = None
         self._has_connected = False
         self._was_available = False
         self._outage_logged = False
@@ -852,10 +852,12 @@ class OcularEvseClient:
     def _check_control(self) -> None:
         if not self.state.authenticated:
             raise BleakError("Charger is not authenticated")
-        remaining = CONTROL_COOLDOWN_SECONDS - (time.monotonic() - self._last_control)
-        if remaining > 0:
-            raise BleakError(f"Control cooldown active for {remaining:.0f} seconds")
-        self._last_control = time.monotonic()
+        now = time.monotonic()
+        if self._last_control is not None:
+            remaining = CONTROL_COOLDOWN_SECONDS - (now - self._last_control)
+            if remaining > 0:
+                raise BleakError(f"Control cooldown active for {remaining:.0f} seconds")
+        self._last_control = now
 
     def _current_for_start(self) -> int:
         current = self.state.configured_current

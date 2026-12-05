@@ -1,7 +1,8 @@
 """Current readback regressions using real number/client/protocol paths."""
 
 import unittest
-from unittest.mock import AsyncMock, Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 import test_startup_energy as harness
 
@@ -50,7 +51,7 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call.kwargs, {"response": True})
         # Current writes do not synthesize stop/start commands or session state.
         self.assertEqual(self.client.state.raw_protocol_state, 14)
-        self.assertEqual(self.client._last_control, 0)
+        self.assertIsNone(self.client._last_control)
 
     async def readback(self, amps, *, action=2):
         await self.client._process_packet(PROTOCOL.build_packet(
@@ -80,6 +81,18 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
                 self.client._client.write_gatt_char.assert_not_awaited()
                 self.assertEqual(self.number.native_value, 32)
 
+    async def test_first_control_does_not_depend_on_host_uptime(self):
+        clock = Mock(return_value=0.0)
+        with patch.object(CLIENT, "time", SimpleNamespace(monotonic=clock)):
+            await self.client.set_charging(False)
+            clock.return_value = 29.0
+            with self.assertRaisesRegex(RuntimeError, "cooldown"):
+                await self.client.set_charging(False)
+            self.client._client.write_gatt_char.assert_awaited_once()
+            clock.return_value = 30.0
+            await self.client.set_charging(False)
+        self.assertEqual(self.client._client.write_gatt_char.await_count, 2)
+
     async def test_start_requires_a_reported_and_usable_limit(self):
         for value in (None, 0, 5):
             self.client.state.configured_current = value
@@ -88,7 +101,7 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(CLIENT.ServiceValidationError, "readback_pending|too_low_to_start"):
                 await self.client.start_once_off_charging()
         self.client._client.write_gatt_char.assert_not_awaited()
-        self.assertEqual(self.client._last_control, 0)
+        self.assertIsNone(self.client._last_control)
         await self.readback(6)
         await self.client.set_charging(True)
         _, command, payload = PROTOCOL.packet_parts(

@@ -51,6 +51,8 @@ snoop capture of EVSEMaster communicating with the charger.
   session ID sensor. Existing entity identities and storage keys are retained.
 - Follow HA runtime data, push entity and parallel-action conventions. Add
   package-local Marketplace icons, categories, connectivity and validation jobs.
+- Keep the first control available immediately after a host boot. Apply the
+  30-second cooldown once a control request has been issued.
 - Validate manually entered Bluetooth addresses and log availability changes
   once per outage and recovery. Translate current-limit start validation.
 
