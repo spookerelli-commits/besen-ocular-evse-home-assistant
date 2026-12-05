@@ -8,8 +8,19 @@
         "data": {"address": "Bluetooth address", "pin": "EVSEMaster PIN", "user_id": "Charging record user ID"}
       }
     },
-    "error": {"ascii_only": "PIN and user ID must use ASCII characters only"},
+    "error": {
+      "ascii_only": "PIN and user ID must use ASCII characters only",
+      "invalid_address": "Enter a Bluetooth address as six pairs separated by colons"
+    },
     "abort": {"already_configured": "This charger is already configured"}
+  },
+  "exceptions": {
+    "current_readback_pending": {
+      "message": "Waiting for the charger to report its current limit"
+    },
+    "current_too_low_to_start": {
+      "message": "Set a confirmed charging limit of at least {minimum} A before starting"
+    }
   },
   "entity": {
     "binary_sensor": {
@@ -60,7 +71,7 @@
       "raw_output_state": {"name": "Raw output state"},
       "raw_protocol_state": {"name": "Raw protocol state"},
       "power": {"name": "Power"}, "total_energy": {"name": "Total energy"},
-      "session_energy": {"name": "Session energy"}, "session_duration": {"name": "Session duration"},
+      "session_energy": {"name": "Session energy"}, "active_session_id": {"name": "Active charging session ID"}, "session_duration": {"name": "Session duration"},
       "session_max_current": {"name": "Session maximum current"}, "voltage": {"name": "Voltage"},
       "current": {"name": "Charge current"}, "temperature": {"name": "Charger temperature"},
       "errors": {"name": "Errors"}, "last_command_result": {"name": "Last command result"},

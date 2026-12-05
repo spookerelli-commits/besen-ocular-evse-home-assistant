@@ -146,9 +146,8 @@ class AdvertisementSignalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client._listeners, set())
 
     async def test_platform_creates_specialised_sensor_additively(self):
-        hass = SimpleNamespace(data={"ocular_evse": {"test": self.client}})
         added = []
-        await SENSOR.async_setup_entry(hass, SimpleNamespace(entry_id="test"), added.extend)
+        await SENSOR.async_setup_entry(None, SimpleNamespace(runtime_data=self.client), added.extend)
         signals = [e for e in added if e.entity_description.key == "advertisement_rssi"]
         self.assertEqual(len(signals), 1)
         self.assertIsInstance(signals[0], SENSOR.OcularAdvertisementSignalSensor)

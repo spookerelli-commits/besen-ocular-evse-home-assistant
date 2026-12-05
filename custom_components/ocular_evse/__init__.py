@@ -8,11 +8,14 @@ from .client import OcularEvseClient
 from .const import CONF_PIN, CONF_USER_ID, DEFAULT_USER_ID, DOMAIN, PLATFORMS
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+type OcularConfigEntry = ConfigEntry[OcularEvseClient]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bool:
     client = OcularEvseClient(
         hass, entry.data["address"], entry.data[CONF_PIN], entry.data.get(CONF_USER_ID, DEFAULT_USER_ID)
     )
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
+    entry.runtime_data = client
     await client.load_charging_records()
     # Register/reuse the main device before concurrently loading child platforms.
     # Keep the same identifiers and metadata so existing registry IDs survive.
@@ -30,9 +33,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bool:
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    client = hass.data[DOMAIN].pop(entry.entry_id)
-    await client.stop()
+    await entry.runtime_data.stop()
     return True

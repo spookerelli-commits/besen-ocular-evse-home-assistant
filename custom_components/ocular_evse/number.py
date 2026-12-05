@@ -1,14 +1,28 @@
 """Configured start current control for Ocular EVSE."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.const import UnitOfElectricCurrent, UnitOfEnergy, UnitOfTime
 
-from .const import DEVICE_ONCE_OFF, DOMAIN, MAX_CURRENT, MIN_CURRENT
+from .const import DEVICE_ONCE_OFF, MAX_CURRENT, MIN_CURRENT
 from .entity import OcularEntity
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    client = hass.data[DOMAIN][entry.entry_id]
+    from . import OcularConfigEntry
+
+PARALLEL_UPDATES = 1
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    client = entry.runtime_data
     async_add_entities((
         OcularCurrentNumber(client),
         OcularOnceOffNumber(client, "once_delay_minutes", 0, 1440, 1),
@@ -30,8 +44,16 @@ class OcularCurrentNumber(OcularEntity, NumberEntity):
         super().__init__(client, "start_current")
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> int | None:
         return self.client.state.configured_current
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | bool | None]:
+        received = self.client.state.last_current_readback
+        return {
+            "last_readback": received.isoformat() if received else None,
+            "readback_pending": self.client.state.current_readback_pending,
+        }
 
     async def async_set_native_value(self, value: float) -> None:
         await self.client.set_current(round(value))

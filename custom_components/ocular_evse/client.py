@@ -15,6 +15,7 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -25,7 +26,7 @@ from .const import (
     BLUETOOTH_PATH_STARTUP_GRACE_SECONDS, CONTROL_COOLDOWN_SECONDS,
     CLOCK_SYNC_RETRY_SECONDS,
     HEARTBEAT_TIMEOUT_SECONDS,
-    MAX_CURRENT, MIN_CURRENT,
+    DOMAIN, MAX_CURRENT, MIN_CURRENT, MIN_START_CURRENT,
     LOGIN_RESPONSE_TIMEOUT_SECONDS, OPERATIONAL_STALE_SECONDS,
     OPERATIONAL_TIMEOUT_SECONDS, PACKET_QUEUE_MAXSIZE,
     RX_CHARACTERISTIC_UUID, TX_CHARACTERISTIC_UUID,
@@ -105,7 +106,9 @@ class ChargerState:
     session_energy: float | None = None
     session_duration: int = 0
     session_max_current: int = 0
-    configured_current: int = 32
+    configured_current: int | None = None
+    last_current_readback: datetime | None = None
+    current_readback_pending: bool = False
     schedule_available: bool = False
     schedule_enabled_days: tuple[bool, ...] = (False,) * 7
     schedule_start_minute: int = 0
@@ -126,6 +129,7 @@ class ChargerState:
     error_bitfield: int = 0
     errors: str = "None"
     charge_id: str = ""
+    active_charge_id: str | None = None
     last_command_result: str = "No command sent"
     connected_since: datetime | None = None
     last_packet_received: datetime | None = None
@@ -218,6 +222,8 @@ class OcularEvseClient:
         )
         self._last_control = 0.0
         self._has_connected = False
+        self._was_available = False
+        self._outage_logged = False
         self._session_sync_done = False
         self._startup_grace_complete = False
         self._remove_midnight_listener: Callable[[], None] | None = None
@@ -339,6 +345,15 @@ class OcularEvseClient:
         return True
 
     def _notify(self) -> None:
+        available = self.state.connected and self.state.authenticated
+        if not self._stop.is_set() and available != self._was_available:
+            if not available:
+                _LOGGER.info("Ocular charger connection became unavailable")
+                self._outage_logged = True
+            elif self._outage_logged:
+                _LOGGER.info("Ocular charger connection recovered")
+                self._outage_logged = False
+        self._was_available = available
         if self.state.raw_protocol_state == 14 and self.state.raw_output_state == 2:
             self.state.status = "Stopped by EV"
         elif self.state.output_state == "Charging":
@@ -622,6 +637,8 @@ class OcularEvseClient:
             self.state.raw_plug_state_source = source
             self.state.raw_output_state_source = source
             self.state.raw_protocol_state_source = source
+            if self.state.raw_protocol_state != 14:
+                self.state.active_charge_id = None
             self.state.last_ac_status_received = now_utc
             self._fresh_output_state = True
             # Publish decoded measurements before a potentially slow BLE ACK.
@@ -633,6 +650,10 @@ class OcularEvseClient:
         elif command in (CMD_CHARGE_STATUS, CMD_CHARGE_STATUS_ALTERNATE):
             for key, value in parse_charge_status(data).items():
                 setattr(self.state, key, value)
+            self.state.active_charge_id = (
+                self.state.charge_id.strip("\x00 ") or None
+                if self.state.raw_protocol_state == 14 else None
+            )
             self.state.last_charge_status_received = now_utc
             self.state.raw_protocol_state_source = (
                 f"{command_name(command)} (0x{command:04X})"
@@ -645,6 +666,10 @@ class OcularEvseClient:
         elif command == CMD_OUTPUT_CURRENT_RESPONSE and len(data) >= 2:
             if MIN_CURRENT <= data[1] <= MAX_CURRENT:
                 self.state.configured_current = data[1]
+                self.state.last_current_readback = now_utc
+                # A query reply (2) can arrive while a set request is pending.
+                if data[0] in (0, 1):
+                    self.state.current_readback_pending = False
             self.state.last_command_result = f"Current response: action={data[0]}, current={data[1]} A"
         elif command == CMD_REPEATED_SCHEDULE_RESPONSE:
             try:
@@ -754,7 +779,7 @@ class OcularEvseClient:
             self.state.last_command_result = (
                 f"Charging record received: {record['charge_id']}"
             )
-            _LOGGER.debug("Charging record received: %s", record)
+            _LOGGER.debug("Charging record received: command=0x%04X", command)
             self._notify()
             ack_command = (
                 CMD_MANUAL_CHARGING_RECORD_ACK
@@ -832,11 +857,25 @@ class OcularEvseClient:
             raise BleakError(f"Control cooldown active for {remaining:.0f} seconds")
         self._last_control = time.monotonic()
 
+    def _current_for_start(self) -> int:
+        current = self.state.configured_current
+        if current is None or self.state.current_readback_pending:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="current_readback_pending"
+            )
+        if current < MIN_START_CURRENT:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="current_too_low_to_start",
+                translation_placeholders={"minimum": str(MIN_START_CURRENT)},
+            )
+        return current
+
     async def set_charging(self, enabled: bool) -> None:
+        current = self._current_for_start() if enabled else None
         self._check_control()
-        if enabled:
-            await self._send(CMD_CHARGE_START, charge_start_payload(self.user_id, self.state.configured_current, datetime.now().astimezone()))
-            self.state.last_command_result = f"Sent start request at {self.state.configured_current} A"
+        if current is not None:
+            await self._send(CMD_CHARGE_START, charge_start_payload(self.user_id, current, datetime.now().astimezone()))
+            self.state.last_command_result = f"Sent start request at {current} A"
         else:
             await self._send(CMD_CHARGE_STOP, charge_stop_payload(self.user_id))
             self.state.last_command_result = "Sent stop request"
@@ -844,6 +883,7 @@ class OcularEvseClient:
 
     async def start_once_off_charging(self) -> None:
         """Start an immediate or delayed charger-stored once-off session."""
+        current = self._current_for_start()
         self._check_control()
         self._start_response.clear()
         self._start_response_result = None
@@ -851,7 +891,7 @@ class OcularEvseClient:
             CMD_CHARGE_START,
             charge_start_payload(
                 self.user_id,
-                self.state.configured_current,
+                current,
                 datetime.now().astimezone(),
                 delay_minutes=self.state.once_delay_minutes,
                 duration_minutes=self.state.once_duration_minutes,
@@ -863,7 +903,7 @@ class OcularEvseClient:
             f"delay={self.state.once_delay_minutes} min, "
             f"duration={self.state.once_duration_minutes or 'unlimited'} min, "
             f"energy={self.state.once_energy_kwh or 'unlimited'} kWh, "
-            f"current={self.state.configured_current} A"
+            f"current={current} A"
         )
         self._notify()
         try:
@@ -896,10 +936,10 @@ class OcularEvseClient:
     async def set_current(self, amps: int) -> None:
         if not MIN_CURRENT <= amps <= MAX_CURRENT:
             raise ValueError("Current must be 0–32 A")
-        await self._send(CMD_SET_GET_OUTPUT_CURRENT, output_current_payload(amps))
-        self.state.configured_current = amps
-        self.state.last_command_result = f"Requested current limit {amps} A"
+        self.state.current_readback_pending = True
+        self.state.last_command_result = f"Requesting current limit {amps} A"
         self._notify()
+        await self._send(CMD_SET_GET_OUTPUT_CURRENT, output_current_payload(amps))
 
     async def set_repeated_schedule(
         self,
@@ -1154,6 +1194,10 @@ class OcularEvseClient:
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
+        self.state.configured_current = None
+        self.state.last_current_readback = None
+        self.state.current_readback_pending = False
+        self.state.active_charge_id = None
         client, self._client = self._client, None
         if client and client.is_connected:
             try:

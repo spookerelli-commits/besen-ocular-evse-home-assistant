@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.3.9** (live hardware validation pending).
+- Current source: **v0.4.0** (live hardware validation pending).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,19 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.4.0 - 2026-12-05
+
+- Show the charger-reported current limit and its readback time. Manual and
+  once-off starts require a reported limit of at least 6 A.
+- Document the live Ocular test where a 0 A Bluetooth request returned 6 A and
+  charging continued.
+- Add a cached Home Assistant diagnostics download and an Active charging
+  session ID sensor. Existing entity identities and storage keys are retained.
+- Follow HA runtime data, push entity and parallel-action conventions. Add
+  package-local Marketplace icons, categories, connectivity and validation jobs.
+- Validate manually entered Bluetooth addresses and log availability changes
+  once per outage and recovery. Translate current-limit start validation.
 
 ### v0.3.9 - 2026-12-05 (live hardware validation pending)
 

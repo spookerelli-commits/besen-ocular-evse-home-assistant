@@ -1,13 +1,26 @@
 """Charging-session history events for Ocular EVSE."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from homeassistant.components.event import EventEntity
 
-from .const import DOMAIN
 from .entity import OcularEntity
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    client = hass.data[DOMAIN][entry.entry_id]
+    from . import OcularConfigEntry
+
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    client = entry.runtime_data
     async_add_entities((OcularChargingSessionEvent(client),))
 
 

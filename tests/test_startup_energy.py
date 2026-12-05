@@ -75,6 +75,15 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
     module("homeassistant.const", **units, SIGNAL_STRENGTH_DECIBELS_MILLIWATT="dBm")
     module("homeassistant.config_entries", ConfigEntry=Mock)
     module("homeassistant.core", HomeAssistant=Mock, callback=callback)
+
+    class ServiceValidationError(RuntimeError):
+        def __init__(self, *, translation_domain, translation_key, translation_placeholders=None):
+            super().__init__(translation_key)
+            self.translation_domain = translation_domain
+            self.translation_key = translation_key
+            self.translation_placeholders = translation_placeholders
+
+    module("homeassistant.exceptions", ServiceValidationError=ServiceValidationError)
     module("homeassistant.helpers")
     module("homeassistant.helpers.entity", Entity=Entity,
            EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))

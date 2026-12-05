@@ -5,13 +5,15 @@
     {"service_uuid": "0000ffe4-0000-1000-8000-00805f9b34fb", "connectable": true},
     {"service_uuid": "0000ffe9-0000-1000-8000-00805f9b34fb", "connectable": true}
   ],
+  "categories": ["energy.ev_charging"],
   "codeowners": ["@spookerelli-commits"],
   "config_flow": true,
+  "connectivity": ["bluetooth"],
   "dependencies": ["bluetooth_adapters"],
   "documentation": "https://github.com/spookerelli-commits/besen-ocular-evse-home-assistant",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/spookerelli-commits/besen-ocular-evse-home-assistant/issues",
   "requirements": [],
-  "version": "0.3.9"
+  "version": "0.4.0"
 }

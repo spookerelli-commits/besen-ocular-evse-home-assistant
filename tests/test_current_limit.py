@@ -1,4 +1,4 @@
-"""Zero-current suspension regressions using real number/client/protocol paths."""
+"""Current readback regressions using real number/client/protocol paths."""
 
 import unittest
 from unittest.mock import AsyncMock, Mock
@@ -11,7 +11,7 @@ CLIENT, SENSOR, PROTOCOL, NUMBER = harness.load_integration(include_number=True)
 class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.client = CLIENT.OcularEvseClient(Mock(), "00:00:00:00:00:00", "000000", "Test")
-        self.client._client = Mock(is_connected=True, write_gatt_char=AsyncMock())
+        self.client._client = Mock(is_connected=True, write_gatt_char=AsyncMock(), disconnect=AsyncMock())
         self.client._serial = b"TESTSER1"
         self.client.state.connected = self.client.state.authenticated = True
         self.client.state.configured_current = 16
@@ -28,11 +28,18 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
         published = []
         self.client.add_listener(lambda: published.append(self.number.native_value))
         await self.number.async_set_native_value(0)
-        self.assertEqual(self.number.native_value, 0)
-        self.assertEqual(published, [0])
-        await self.number.async_set_native_value(16)
         self.assertEqual(self.number.native_value, 16)
-        self.assertEqual(published, [0, 16])
+        self.assertEqual(published, [16])
+        self.assertTrue(self.number.extra_state_attributes["readback_pending"])
+        self.assertIsNone(self.number.extra_state_attributes["last_readback"])
+        await self.readback(6, action=0)
+        self.assertEqual(self.number.native_value, 6)
+        self.assertFalse(self.number.extra_state_attributes["readback_pending"])
+        self.assertIsNotNone(self.number.extra_state_attributes["last_readback"])
+        await self.number.async_set_native_value(16)
+        self.assertEqual(self.number.native_value, 6)
+        await self.readback(16, action=1)
+        self.assertEqual(published, [16, 6, 6, 16])
         calls = self.client._client.write_gatt_char.await_args_list
         self.assertEqual(len(calls), 2)
         for call, payload in zip(calls, (b"\x01\x00\x0b", b"\x01\x10\x0b")):
@@ -45,7 +52,12 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.state.raw_protocol_state, 14)
         self.assertEqual(self.client._last_control, 0)
 
-    async def test_zero_readback_replaces_previous_current_and_can_resume(self):
+    async def readback(self, amps, *, action=2):
+        await self.client._process_packet(PROTOCOL.build_packet(
+            b"TESTSER1", "000000", PROTOCOL.CMD_OUTPUT_CURRENT_RESPONSE,
+            bytes((action, amps))))
+
+    async def test_zero_readback_replaces_previous_current(self):
         for amps in (0, 6, 32):
             with self.subTest(amps=amps):
                 await self.client._process_packet(PROTOCOL.build_packet(
@@ -58,6 +70,7 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
         for amps in (0, 1, 5, 6, 16, 32):
             with self.subTest(amps=amps):
                 await self.client.set_current(amps)
+                await self.readback(amps, action=1)
                 self.assertEqual(self.number.native_value, amps)
         for amps in (-1, 33):
             with self.subTest(amps=amps):
@@ -66,6 +79,38 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
                     await self.client.set_current(amps)
                 self.client._client.write_gatt_char.assert_not_awaited()
                 self.assertEqual(self.number.native_value, 32)
+
+    async def test_start_requires_a_reported_and_usable_limit(self):
+        for value in (None, 0, 5):
+            self.client.state.configured_current = value
+            with self.assertRaisesRegex(CLIENT.ServiceValidationError, "readback_pending|too_low_to_start"):
+                await self.client.set_charging(True)
+            with self.assertRaisesRegex(CLIENT.ServiceValidationError, "readback_pending|too_low_to_start"):
+                await self.client.start_once_off_charging()
+        self.client._client.write_gatt_char.assert_not_awaited()
+        self.assertEqual(self.client._last_control, 0)
+        await self.readback(6)
+        await self.client.set_charging(True)
+        _, command, payload = PROTOCOL.packet_parts(
+            self.client._client.write_gatt_char.await_args.args[1])
+        self.assertEqual(command, PROTOCOL.CMD_CHARGE_START)
+        self.assertEqual(payload[-1], 6)
+
+    async def test_current_write_pending_blocks_start_but_allows_stop(self):
+        await self.client.set_current(6)
+        await self.readback(16, action=2)
+        with self.assertRaisesRegex(CLIENT.ServiceValidationError, "current_readback_pending"):
+            await self.client.set_charging(True)
+        await self.client.set_charging(False)
+        _, command, _ = PROTOCOL.packet_parts(
+            self.client._client.write_gatt_char.await_args.args[1])
+        self.assertEqual(command, PROTOCOL.CMD_CHARGE_STOP)
+
+    async def test_disconnect_requires_a_new_current_readback(self):
+        await self.readback(6)
+        await self.client._disconnect()
+        self.assertIsNone(self.number.native_value)
+        self.assertIsNone(self.number.extra_state_attributes["last_readback"])
 
     async def test_invalid_readback_does_not_replace_limit(self):
         await self.client._process_packet(PROTOCOL.build_packet(

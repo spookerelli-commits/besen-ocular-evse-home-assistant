@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 import voluptuous as vol
 
@@ -35,10 +36,12 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            address = user_input[CONF_ADDRESS].upper()
+            address = user_input[CONF_ADDRESS].strip().upper()
+            if not re.fullmatch(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", address):
+                errors["address"] = "invalid_address"
             try:
                 user_input[CONF_PIN].encode("ascii")
-                user_input[CONF_USER_ID].encode("ascii")
+                user_input.get(CONF_USER_ID, DEFAULT_USER_ID).encode("ascii")
             except UnicodeEncodeError:
                 errors["base"] = "ascii_only"
             if not errors:

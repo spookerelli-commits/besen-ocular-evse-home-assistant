@@ -1,0 +1,149 @@
+"""Regression coverage for shareable diagnostics and live session identity."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+import test_startup_energy as harness
+
+
+class Release040Tests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.case = harness.StartupEnergyTests()
+        self.case.setUp()
+        self.client = self.case.client
+
+    async def test_active_session_id_survives_ev_pause_and_clears_on_end(self):
+        description = next(
+            sensor for sensor in harness.SENSOR.SENSORS
+            if sensor.key == "active_session_id"
+        )
+        sensor = harness.SENSOR.OcularSensor(self.client, description)
+        self.client.state.connected = self.client.state.authenticated = True
+        self.assertIsNone(sensor.native_value)
+        live = bytearray(74)
+        live[1] = 14
+        live[2:10] = b"SESSION1"
+        await self.case.packet(harness.PROTOCOL.CMD_CHARGE_STATUS, bytes(live))
+        self.assertEqual(sensor.native_value, "SESSION1")
+        ac = bytearray(25)
+        ac[18:21] = bytes((4, 2, 14))
+        await self.case.packet(harness.PROTOCOL.CMD_AC_STATUS, bytes(ac))
+        self.assertEqual(sensor.native_value, "SESSION1")
+        ac[20] = 15
+        await self.case.packet(harness.PROTOCOL.CMD_AC_STATUS, bytes(ac))
+        self.assertIsNone(sensor.native_value)
+        ac[20] = 14
+        await self.case.packet(harness.PROTOCOL.CMD_AC_STATUS, bytes(ac))
+        self.assertIsNone(sensor.native_value)  # A new session awaits its own ID.
+
+    async def test_diagnostics_returns_cached_allowlisted_data(self):
+        package = ModuleType("diagnostics_test_integration")
+        package.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "ocular_evse")]
+        config = ModuleType("homeassistant.config_entries")
+        config.ConfigEntry = Mock
+        core = ModuleType("homeassistant.core")
+        core.HomeAssistant = Mock
+        spec = importlib.util.spec_from_file_location(
+            "diagnostics_test_integration.diagnostics",
+            Path(package.__path__[0]) / "diagnostics.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        stubs = {
+            package.__name__: package,
+            "homeassistant.config_entries": config,
+            "homeassistant.core": core,
+        }
+        with patch.dict(sys.modules, stubs):
+            spec.loader.exec_module(module)
+        entry = SimpleNamespace(entry_id="private-entry", data={"pin": "private-pin"})
+        state = self.client.state
+        state.configured_current = 6
+        state.packet_command_counts["0x0107"] = 2
+        state.last_charging_record_data = {"raw_payload": "private-payload"}
+        state.last_connection_error = "private-error"
+        state.charge_id = "private-session"
+        entry.runtime_data = self.client
+        result = await module.async_get_config_entry_diagnostics(None, entry)
+        json_text = json.dumps(result)
+        self.assertNotIn("private-", json_text)
+        self.assertNotIn(self.client.address, json_text)
+        self.assertEqual(result["charging"]["reported_current_limit_a"], 6)
+        self.assertEqual(result["connection"]["packet_counts"], {"0x0107": 2})
+        result["connection"]["packet_counts"].clear()
+        self.assertEqual(state.packet_command_counts, {"0x0107": 2})
+        self.client._send.assert_not_awaited()
+        del entry.runtime_data
+        self.assertEqual(
+            await module.async_get_config_entry_diagnostics(None, entry),
+            {"loaded": False},
+        )
+
+
+    async def test_availability_logs_only_transitions_after_first_connection(self):
+        state = self.client.state
+        with self.assertLogs(type(self.client).__module__, level="INFO") as captured:
+            self.client._notify()
+            state.connected = state.authenticated = True
+            self.client._notify()
+            state.authenticated = False
+            self.client._notify()
+            self.client._notify()
+            state.authenticated = True
+            self.client._notify()
+            self.client._stop.set()
+            state.connected = state.authenticated = False
+            self.client._notify()
+        self.assertEqual(len(captured.output), 2)
+        self.assertIn("became unavailable", captured.output[0])
+        self.assertIn("recovered", captured.output[1])
+
+
+class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
+    def load_flow(self):
+        package = ModuleType("config_input_test")
+        package.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "ocular_evse")]
+        modules = {package.__name__: package}
+        for name in ("voluptuous", "homeassistant.components.bluetooth",
+                     "homeassistant.config_entries", "homeassistant.const"):
+            modules[name] = ModuleType(name)
+
+        class Flow:
+            def __init_subclass__(cls, **kwargs):
+                super().__init_subclass__()
+
+        config = modules["homeassistant.config_entries"]
+        config.ConfigFlow = Flow
+        config.ConfigFlowResult = dict
+        modules["homeassistant.components.bluetooth"].BluetoothServiceInfoBleak = Mock
+        modules["homeassistant.const"].CONF_ADDRESS = "address"
+        spec = importlib.util.spec_from_file_location(
+            "config_input_test.config_flow", Path(package.__path__[0]) / "config_flow.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, modules):
+            spec.loader.exec_module(module)
+        return module
+
+    async def test_invalid_manual_address_never_creates_an_entry(self):
+        module = self.load_flow()
+        flow = module.OcularEvseConfigFlow()
+        flow.async_create_entry = Mock()
+        flow.async_show_form = Mock(side_effect=lambda **data: data)
+        with patch.object(module, "_schema"):
+            result = await flow.async_step_user({"address": "invalid", "pin": "000000"})
+        self.assertEqual(result["errors"], {"address": "invalid_address"})
+        flow.async_create_entry.assert_not_called()
+
+    async def test_valid_address_is_normalized_before_duplicate_check(self):
+        module = self.load_flow()
+        flow = module.OcularEvseConfigFlow()
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        flow.async_create_entry = Mock(side_effect=lambda **data: data)
+        result = await flow.async_step_user({"address": " 02:00:00:00:00:ab ", "pin": "000000"})
+        flow.async_set_unique_id.assert_awaited_once_with("02:00:00:00:00:AB")
+        flow._abort_if_unique_id_configured.assert_called_once()
+        self.assertEqual(result["data"]["address"], "02:00:00:00:00:AB")

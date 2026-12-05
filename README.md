@@ -98,6 +98,49 @@ Open **Settings > Devices & services**. A compatible charger advertising the
 integration**, search for **BESEN / Ocular EVSE**, and enter the Bluetooth
 address, EVSEMaster PIN and optional charging-record user ID.
 
+### Setup fields
+
+- **Bluetooth address** identifies the charger. Discovery fills it in. If
+  entering it manually, use six hexadecimal pairs separated by colons.
+- **EVSEMaster PIN** is the charger's six-character Bluetooth PIN.
+- **Charging record user ID** is optional. It labels charging requests and
+  records on the charger. Use up to 16 ASCII characters.
+
+### Removal
+
+To remove the configured charger, open **Settings → Devices & services** and
+delete its integration entry from the entry menu. Update dashboards and
+automations that reference its entities. To uninstall the code after removing
+the entry, use Marketplace or HACS, or remove the integration folder if you
+installed it manually. Restart Home Assistant when prompted.
+
+## Data updates and troubleshooting
+
+Live charging data arrives in Bluetooth notifications. Sensors share that
+connection and do not poll the charger individually. The advertisement signal
+entity checks HA's cached observations every 15 seconds and shows unknown
+after 120 seconds without a new observation. A connected charger may stop
+advertising, so this entity can be unknown while the link still works.
+
+- **Charger not discovered:** Check the Bluetooth advertisement monitor and
+  verify your nearby ESPHome proxy has active connections enabled. Close
+  EVSEMaster while Home Assistant is connecting.
+- **Entities unavailable:** Check Bluetooth connected, the connection monitor,
+  and the diagnostic download. If reconnects recur, compare proxy placement
+  and signal at connection. A weak advertisement reading alone cannot
+  establish the cause of a dropped link.
+- **Start refused while waiting for current:** Wait for the charger to report
+  its limit. If a limit change is pending, check Last command result and
+  Current limit. Reconnect if the charger has stopped reporting updates.
+- **Schedule did not verify:** Refresh the schedule and check the draft and
+  the last verified time before retrying.
+
+For consumption charts, use **Total energy**. For charger-stored unattended
+overnight charging, use the repeated schedule with write verification. For
+automations triggered by a completed charge, listen for the **Charging session
+history** event entity changing state and inspect its completed-record
+attributes. See the dashboard guide for a setup example.
+
 ## Optional dashboard
 
 See the [built-in dashboard guide](docs/DASHBOARD.md) for step-by-step GUI
@@ -106,9 +149,8 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.3.9**, an update restoring **0 A current control**
-for charger-native suspension and resumption in solar automations. The input
-range is now 0â€“32 A; this build awaits live hardware validation.
+Current source is **v0.4.0**. It reports the charger-confirmed current limit,
+shows the active charging session ID and provides a cached diagnostics download.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,
 not continuous active-link RSSI, and becomes unknown after 120 seconds without
@@ -139,17 +181,25 @@ devices to reduce clutter:
 
 ## Current limit and solar charging
 
-The **Current limit** number accepts 0â€“32 A in 1 A steps. For solar control,
-set it to **0 A** to request charger-native suspension, then restore a charging
-current such as 6â€“32 A when sufficient surplus returns. Both actions use the
-existing current-setting command; the integration does not translate zero into
-stop/start commands or create a new session itself. Suspension and resumption
-behaviour depends on the charger firmware and needs validation on your device.
+The **Current limit** number accepts 0–32 A requests in 1 A steps and displays
+the last charger-reported value. **Last readback** shows when it was received.
+Manual and once-off starts require a charger-reported limit of at least 6 A.
+The existing 30-second start/stop cooldown still applies.
 
-The number shows the configured limit, not measured current or confirmation
-that charging has paused or resumed. Check actual power/current and charger
-status. The separate **Charging** switch still sends explicit stop/start
-commands with the existing 30-second cooldown.
+On tested Ocular LTE Plus firmware `405.3251.0Q03199`, the charger returned
+**6 A** when asked for **0 A** over Bluetooth and continued charging. Solar
+automations can use the **Charging** switch for explicit stop/start. Check
+actual power and charger status to verify the outcome. **Active charging session
+ID** shows the charger-reported ID while the session is active, including a
+vehicle-requested pause when the charger still reports an active session.
+
+## Download diagnostics
+
+In **Settings → Devices & services**, open the integration entry menu and choose
+**Download diagnostics**. The export includes cached Bluetooth health, packet
+counts, current readback and schedule/clock status. It excludes credentials,
+charger addresses, session IDs, raw packets, free-text errors and schedule
+times. Review the download before sharing.
 
 ## Charger clock
 
@@ -204,6 +254,9 @@ body. Charging-record attributes can contain the configured record user ID, so
 review exports before posting them publicly.
 
 ## Development
+
+See the [Home Assistant development audit](docs/HA_DEVELOPMENT.md) for the
+checks applied to this custom integration and the remaining work.
 
 The protocol and session-health tests require only Python:
 

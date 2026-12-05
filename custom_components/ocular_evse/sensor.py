@@ -1,10 +1,12 @@
 """Sensors for Ocular EVSE."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import math
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import bluetooth
 from homeassistant.core import callback
@@ -14,8 +16,16 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED, DOMAIN
+from .const import DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED
 from .entity import OcularEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from . import OcularConfigEntry
+
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,6 +50,7 @@ SENSORS = (
     OcularSensorDescription(key="power", translation_key="power", state_attr="power", native_unit_of_measurement=UnitOfPower.WATT, device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="total_energy", translation_key="total_energy", state_attr="total_energy", native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING),
     OcularSensorDescription(key="session_energy", translation_key="session_energy", state_attr="session_energy", native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING),
+    OcularSensorDescription(key="active_session_id", translation_key="active_session_id", state_attr="active_charge_id"),
     OcularSensorDescription(key="session_duration", translation_key="session_duration", state_attr="session_duration", native_unit_of_measurement=UnitOfTime.SECONDS, device_class=SensorDeviceClass.DURATION, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="session_max_current", translation_key="session_max_current", state_attr="session_max_current", native_unit_of_measurement=UnitOfElectricCurrent.AMPERE, device_class=SensorDeviceClass.CURRENT, state_class=SensorStateClass.MEASUREMENT),
     OcularSensorDescription(key="l1_voltage", translation_key="voltage", state_attr="l1_voltage", native_unit_of_measurement=UnitOfElectricPotential.VOLT, device_class=SensorDeviceClass.VOLTAGE, state_class=SensorStateClass.MEASUREMENT),
@@ -68,8 +79,10 @@ SENSORS = (
 )
 
 
-async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    client = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    client = entry.runtime_data
     async_add_entities(
         OcularAdvertisementSignalSensor(client, description)
         if description.key == "advertisement_rssi" else OcularSensor(client, description)

@@ -1,11 +1,22 @@
 """Repeated-schedule time controls for Ocular EVSE."""
 
+from __future__ import annotations
+
 from datetime import time
+from typing import TYPE_CHECKING
 
 from homeassistant.components.time import TimeEntity
 
-from .const import DEVICE_REPEATED, DOMAIN
+from .const import DEVICE_REPEATED
 from .entity import OcularEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from . import OcularConfigEntry
+
+PARALLEL_UPDATES = 1
 
 
 def _schedule_time(start: int, duration: int, is_stop: bool) -> time | None:
@@ -19,8 +30,10 @@ def _schedule_time(start: int, duration: int, is_stop: bool) -> time | None:
     return time(hour=start // 60, minute=start % 60)
 
 
-async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    client = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    client = entry.runtime_data
     async_add_entities((
         OcularScheduleTime(client, False), OcularScheduleTime(client, True),
         *(OcularDailyScheduleTime(client, day, is_stop) for day in range(7) for is_stop in (False, True)),

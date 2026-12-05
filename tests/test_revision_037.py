@@ -44,6 +44,7 @@ class DeviceLinkTests(unittest.IsolatedAsyncioTestCase):
 
         async def forward(_entry, platforms):
             registry.async_get_or_create.assert_called_once()
+            self.assertIs(_entry.runtime_data, client)
             self.assertEqual(client.main_device_id, parent_id)
             # Child entities can arrive before any main entity platform.
             for group in ("repeated", "once_off", "diagnostics"):
