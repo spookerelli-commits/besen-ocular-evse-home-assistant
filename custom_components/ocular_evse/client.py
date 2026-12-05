@@ -26,7 +26,7 @@ from .const import (
     BLUETOOTH_PATH_STARTUP_GRACE_SECONDS, CONTROL_COOLDOWN_SECONDS,
     CLOCK_SYNC_RETRY_SECONDS,
     HEARTBEAT_TIMEOUT_SECONDS,
-    DOMAIN, MAX_CURRENT, MIN_CURRENT, MIN_START_CURRENT,
+    DOMAIN, MAX_CURRENT, MIN_CURRENT,
     LOGIN_RESPONSE_TIMEOUT_SECONDS, OPERATIONAL_STALE_SECONDS,
     OPERATIONAL_TIMEOUT_SECONDS, PACKET_QUEUE_MAXSIZE,
     RX_CHARACTERISTIC_UUID, TX_CHARACTERISTIC_UUID,
@@ -664,7 +664,9 @@ class OcularEvseClient:
                 await self._send(CMD_CHARGE_STATUS_ACK, b"\x00")
             return
         elif command == CMD_OUTPUT_CURRENT_RESPONSE and len(data) >= 2:
-            if MIN_CURRENT <= data[1] <= MAX_CURRENT:
+            # Preserve low charger-reported limits so they cannot leave a stale
+            # higher limit in state or pass the start guard.
+            if data[1] <= MAX_CURRENT:
                 self.state.configured_current = data[1]
                 self.state.last_current_readback = now_utc
                 # A query reply (2) can arrive while a set request is pending.
@@ -865,10 +867,10 @@ class OcularEvseClient:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="current_readback_pending"
             )
-        if current < MIN_START_CURRENT:
+        if current < MIN_CURRENT:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="current_too_low_to_start",
-                translation_placeholders={"minimum": str(MIN_START_CURRENT)},
+                translation_placeholders={"minimum": str(MIN_CURRENT)},
             )
         return current
 
@@ -937,7 +939,7 @@ class OcularEvseClient:
 
     async def set_current(self, amps: int) -> None:
         if not MIN_CURRENT <= amps <= MAX_CURRENT:
-            raise ValueError("Current must be 0–32 A")
+            raise ValueError(f"Current must be {MIN_CURRENT}–{MAX_CURRENT} A")
         self.state.current_readback_pending = True
         self.state.last_command_result = f"Requesting current limit {amps} A"
         self._notify()

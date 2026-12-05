@@ -19,16 +19,16 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
         self.client.state.raw_protocol_state = 14
         self.number = NUMBER.OcularCurrentNumber(self.client)
 
-    def test_number_allows_zero_and_preserves_identity_and_upper_bound(self):
-        self.assertEqual(self.number._attr_native_min_value, 0)
+    def test_number_restores_six_amp_minimum_and_preserves_identity(self):
+        self.assertEqual(self.number._attr_native_min_value, 6)
         self.assertEqual(self.number._attr_native_max_value, 32)
         self.assertEqual(self.number._attr_native_step, 1)
         self.assertEqual(self.number._attr_unique_id, "00:00:00:00:00:00_start_current")
 
-    async def test_zero_then_positive_uses_only_native_current_writes(self):
+    async def test_current_requests_wait_for_charger_readback_without_starting(self):
         published = []
         self.client.add_listener(lambda: published.append(self.number.native_value))
-        await self.number.async_set_native_value(0)
+        await self.number.async_set_native_value(32)
         self.assertEqual(self.number.native_value, 16)
         self.assertEqual(published, [16])
         self.assertTrue(self.number.extra_state_attributes["readback_pending"])
@@ -43,7 +43,7 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(published, [16, 6, 6, 16])
         calls = self.client._client.write_gatt_char.await_args_list
         self.assertEqual(len(calls), 2)
-        for call, payload in zip(calls, (b"\x01\x00\x0b", b"\x01\x10\x0b")):
+        for call, payload in zip(calls, (b"\x01\x20\x0b", b"\x01\x10\x0b")):
             self.assertTrue(PROTOCOL.validate_packet(call.args[1]))
             _, command, data = PROTOCOL.packet_parts(call.args[1])
             self.assertEqual(command, PROTOCOL.CMD_SET_GET_OUTPUT_CURRENT)
@@ -58,26 +58,30 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
             b"TESTSER1", "000000", PROTOCOL.CMD_OUTPUT_CURRENT_RESPONSE,
             bytes((action, amps))))
 
-    async def test_zero_readback_replaces_previous_current(self):
+    async def test_low_readback_replaces_previous_value_and_blocks_start(self):
         for amps in (0, 6, 32):
             with self.subTest(amps=amps):
                 await self.client._process_packet(PROTOCOL.build_packet(
                     b"TESTSER1", "000000", PROTOCOL.CMD_OUTPUT_CURRENT_RESPONSE,
                     bytes((2, amps, 0x0B))))
                 self.assertEqual(self.number.native_value, amps)
+                if amps < 6:
+                    with self.assertRaisesRegex(CLIENT.ServiceValidationError, "too_low_to_start"):
+                        await self.client.set_charging(True)
         self.client._client.write_gatt_char.assert_not_awaited()
 
-    async def test_current_range_including_zero_retains_maximum(self):
-        for amps in (0, 1, 5, 6, 16, 32):
+    async def test_current_range_rejects_zero_and_values_outside_six_to_32(self):
+        for amps in (6, 16, 32):
             with self.subTest(amps=amps):
                 await self.client.set_current(amps)
                 await self.readback(amps, action=1)
                 self.assertEqual(self.number.native_value, amps)
-        for amps in (-1, 33):
+        for amps in (-1, 0, 1, 5, 33):
             with self.subTest(amps=amps):
                 self.client._client.write_gatt_char.reset_mock()
-                with self.assertRaisesRegex(ValueError, "0–32"):
-                    await self.client.set_current(amps)
+                with self.assertRaisesRegex(ValueError, "6–32"):
+                    await self.number.async_set_native_value(amps)
+                self.assertFalse(self.number.extra_state_attributes["readback_pending"])
                 self.client._client.write_gatt_char.assert_not_awaited()
                 self.assertEqual(self.number.native_value, 32)
 
@@ -131,10 +135,10 @@ class CurrentLimitTests(unittest.IsolatedAsyncioTestCase):
             bytes((2, 33, 0x0B))))
         self.assertEqual(self.number.native_value, 16)
 
-    async def test_failed_zero_write_preserves_previous_limit(self):
+    async def test_failed_current_write_preserves_previous_limit(self):
         self.client._client.write_gatt_char.side_effect = TimeoutError("test timeout")
         with self.assertRaises(TimeoutError):
-            await self.number.async_set_native_value(0)
+            await self.number.async_set_native_value(6)
         self.assertEqual(self.number.native_value, 16)
 
 

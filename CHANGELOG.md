@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.4.0** (live hardware validation pending).
+- Current source: **v0.4.1** (live hardware validation pending).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,15 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.4.1 - 2026-12-05
+
+- Restore the 6–32 A range for Current limit requests. Live Ocular LTE Plus
+  tests on firmware `405.3251.0Q03199` rejected 0 A while idle and while
+  charging, retaining 32 A and 6 A respectively.
+- Retain charger-reported readback, including a reported value below 6 A if
+  seen, so a stale higher limit cannot permit a start. Existing charging
+  controls, entity identity and cooldown are unchanged.
 
 ### v0.4.0 - 2026-12-05
 

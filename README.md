@@ -149,8 +149,8 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.4.0**. It reports the charger-confirmed current limit,
-shows the active charging session ID and provides a cached diagnostics download.
+Current source is **v0.4.1**. It restores the 6 A minimum for current requests
+and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,
 not continuous active-link RSSI, and becomes unknown after 120 seconds without
@@ -181,14 +181,15 @@ devices to reduce clutter:
 
 ## Current limit and solar charging
 
-The **Current limit** number accepts 0–32 A requests in 1 A steps and displays
+The **Current limit** number accepts 6–32 A requests in 1 A steps and displays
 the last charger-reported value. **Last readback** shows when it was received.
 Manual and once-off starts require a charger-reported limit of at least 6 A.
 The existing 30-second start/stop cooldown still applies.
 
-On tested Ocular LTE Plus firmware `405.3251.0Q03199`, the charger returned
-**6 A** when asked for **0 A** over Bluetooth and continued charging. Solar
-automations can use the **Charging** switch for explicit stop/start. Check
+On tested Ocular LTE Plus firmware `405.3251.0Q03199`, the charger rejected
+**0 A** over Bluetooth both while idle and while charging. It retained the
+previous limit in both tests. For solar automations, use the **Charging**
+switch for explicit stop/start. Check
 actual power and charger status to verify the outcome. **Active charging session
 ID** shows the charger-reported ID while the session is active, including a
 vehicle-requested pause when the charger still reports an active session.
