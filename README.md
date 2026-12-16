@@ -37,7 +37,7 @@ detailed acknowledgement and [LICENSE](LICENSE) for the licence.
 - Bluetooth discovery and six-character EVSEMaster PIN authentication
 - ESPHome Bluetooth proxy support
 - Live status, plug state, voltage, current, power, energy and temperature
-- Start/stop control and live 0â€“32 A current limiting, including zero-current suspension
+- Start/stop control and live 6–32 A current limiting
 - Seven independent charger-stored weekday schedules
 - Staged schedule edits with exact seven-record write/readback verification
 - Charger-stored once-off delay, duration and energy limit
