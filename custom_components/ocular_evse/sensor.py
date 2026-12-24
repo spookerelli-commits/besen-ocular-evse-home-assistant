@@ -21,6 +21,7 @@ from .const import (
     DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED,
 )
 from .entity import OcularEntity
+from .weekly import pong_status
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -88,13 +89,14 @@ async def async_setup_entry(
     client = entry.runtime_data
     if client.companion:
         async_add_entities([
-            StartPolicy(client), OfflineOutput(client),
+            StartPolicy(client), OfflineOutput(client), WeekStatus(client),
             ChargerMode(client),
             OcppReports(
                 client, entry.options.get(CONF_PONG),
                 entry.options.get(CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT),
             ),
             *(OcularSensor(client, desc) for desc in SENSORS if desc.key in {
+                "schedule_draft", "schedule_last_received", "schedule_last_verified",
                 "integration_health", "reconnect_count", "last_packet_received", "last_clock_sync",
                 "last_disconnect_reason", "last_connection_error",
             }),
@@ -218,33 +220,28 @@ class OcppReports(CompanionDiagnostic):
     def native_value(self):
         if not self._source:
             return "unconfigured"
-        state = self.hass.states.get(self._source)
-        if state is None:
-            return "missing"
-        if state.state in ("unknown", "unavailable"):
-            return "no_data"
-        try:
-            latency = float(state.state)
-        except (TypeError, ValueError):
-            return "invalid"
-        unit = state.attributes.get("unit_of_measurement")
-        if unit == "s":
-            latency *= 1000
-        elif unit != "ms":
-            return "invalid"
-        if not math.isfinite(latency) or latency < 0:
-            return "invalid"
-        now = datetime.now(timezone.utc)
-        if state.last_reported > now:
-            return "invalid"
-        if (now - state.last_reported).total_seconds() >= 90:
-            return "stale"
-        if state.last_reported < self._started:
-            return "waiting"
-        # OCPP can publish the timeout duration as a fresh latency sample.
-        if latency >= self._timeout_ms:
-            return "timeout"
-        return "recent"
+        return pong_status(self.hass, self._source, self._timeout_ms, self._started)
+
+
+class WeekStatus(LiveCompanionDiagnostic):
+    _attr_translation_key = "weekly_schedule"
+
+    def __init__(self, client):
+        super().__init__(client, "weekly_schedule", DEVICE_REPEATED)
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        return self.client.weekly.status()
+
+    @property
+    def extra_state_attributes(self):
+        plan = self.client.weekly
+        return {"saved_week": plan.week, "last_event": plan.last_event,
+                "stop_due": (plan.data.get("run") or {}).get("stop")}
 
 
 class OcularSensor(OcularEntity, SensorEntity):

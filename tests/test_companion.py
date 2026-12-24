@@ -331,6 +331,170 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         await self.client._disconnect()
         self.assertNotIn("weekly_schedule", sensor.extra_state_attributes)
 
+    @staticmethod
+    def unplugged():
+        ac = bytearray(CompanionTests.ac(False))
+        ac[18:21] = bytes((1, 2, 12))
+        return bytes(ac)
+
+    async def load_draft(self):
+        if self.client._client is None:
+            self.setUp()
+        self.old = b"\x02" + P.repeated_schedule_payload(60, 30, (True,) * 7)[1:]
+        await self.ready([b"\x55", self.old])
+        await self.packet(0x000D, self.unplugged())
+        await self.client.edit_offline_schedule()
+        self.assertEqual(self.sent, [(P.CMD_MODE, P.MODE_QUERY),
+                                     (0x810E, P.repeated_schedule_payload())])
+        self.client.stage_schedule_day_enabled(0, False)
+        self.client.weekly.store = SimpleNamespace(async_save=AsyncMock())
+        await self.client.weekly.apply()
+        self.new = P.repeated_schedule_payload(60, 30, (False,) + (True,) * 6)
+
+    async def test_companion_write_requires_echo_and_independent_query(self):
+        await self.load_draft()
+        self.simulate([b"\x55", self.old, self.unplugged(), self.new, b"\x02" + self.new[1:]])
+        await self.client.edit_offline_schedule(apply=True)
+        self.assertEqual(self.sent[-2:], [(0x810E, self.new), (0x810E, P.repeated_schedule_payload())])
+        self.assertFalse(self.client.state.schedule_draft_dirty)
+        self.assertIsNotNone(self.client.state.schedule_last_verified)
+        self.assertFalse(self.client.state.schedule_enabled_days[0])
+
+    async def test_companion_write_blocks_changed_mode_disconnect_or_vehicle(self):
+        for replies in ([b"\xaa"], [b"\x55", None]):
+            await self.load_draft()
+            self.simulate(list(replies))
+            with self.assertRaises(RuntimeError):
+                await self.client.edit_offline_schedule(apply=True)
+            self.assertNotIn((0x810E, self.new), self.sent)
+            self.assertFalse(self.client._mode_busy)
+        await self.load_draft()
+        self.simulate([b"\x55", self.old, self.ac(False)])
+        with self.assertRaises(RuntimeError):
+            await self.client.edit_offline_schedule(apply=True)
+        self.assertNotIn((0x810E, self.new), self.sent)
+
+    async def test_companion_mismatch_requires_new_read(self):
+        await self.load_draft()
+        self.simulate([b"\x55", self.old, self.unplugged(), self.new, self.old])
+        with self.assertRaisesRegex(RuntimeError, "not verified"):
+            await self.client.edit_offline_schedule(apply=True)
+        self.assertEqual(self.sent.count((0x810E, self.new)), 1)
+        self.assertIsNone(self.client.state.schedule_last_verified)
+        self.assertFalse(self.client.state.schedule_available)
+        self.assertFalse(self.client._mode_busy)
+
+    async def online_plan(self):
+        self.simulate([])
+        await self.packet(0x020C, b"\xaa")
+        plan = self.client.weekly
+        plan.store = SimpleNamespace(async_save=AsyncMock(), async_load=AsyncMock())
+        plan.options = dict(ocpp_control="switch.example", ocpp_connector="sensor.connector",
+                            ocpp_transaction="sensor.tx", ocpp_pong="sensor.pong")
+        self.values = {"switch.example": "off", "sensor.connector": "Preparing",
+                       "sensor.tx": "0", "sensor.pong": "12"}
+        self.hass.states.get.side_effect = lambda key: SimpleNamespace(
+            state=self.values[key], attributes={"unit_of_measurement": "ms"},
+            last_reported=datetime.now(timezone.utc))
+        self.hass.services.async_call = AsyncMock()
+        self.client.stage_schedule_day_enabled(0, True)
+        self.client.stage_schedule_day_time(0, start_minute=1380, stop_minute=60)
+        self.monday = datetime(2026, 12, 28, 23, tzinfo=timezone.utc)
+        return plan
+
+    async def test_online_uses_committed_week_and_restores_deadline(self):
+        plan = await self.online_plan()
+        await plan.tick(self.monday)
+        self.hass.services.async_call.assert_not_awaited()
+        await plan.apply()
+        self.client.stage_schedule_day_enabled(0, False)
+        await plan.tick(self.monday)
+        self.hass.services.async_call.assert_awaited_once_with(
+            "switch", "turn_on", {"entity_id": "switch.example"}, blocking=True)
+        self.values.update({"sensor.tx": "77", "switch.example": "on"})
+        await plan.tick(self.monday + timedelta(seconds=10))
+        restored = CLIENT.WeeklyPlan(self.client)
+        restored.options = plan.options
+        restored.store = plan.store
+        restored.store.async_load.return_value = plan.data.copy()
+        await restored.load()
+        self.assertTrue(self.client.state.schedule_draft_enabled_days[0])
+        await restored.tick(self.monday + timedelta(minutes=119))
+        self.assertEqual(self.hass.services.async_call.await_count, 1)
+        await restored.tick(self.monday + timedelta(hours=2))
+        self.hass.services.async_call.assert_awaited_with(
+            "switch", "turn_off", {"entity_id": "switch.example"}, blocking=True)
+        self.write.assert_not_awaited()
+
+    async def test_offline_sync_does_not_send_draft_or_rewrite_equal_week(self):
+        await self.load_draft()
+        self.client.stage_schedule_day_enabled(0, True)
+        self.simulate([b"\x55", b"\x02" + self.new[1:]])
+        await self.client._poll_companion()
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(self.client.weekly.status(), "Bluetooth verified")
+        self.assertTrue(self.client.state.schedule_draft_dirty)
+        self.assertTrue(self.client.state.schedule_draft_enabled_days[0])
+        self.assertFalse(self.client.state.schedule_enabled_days[0])
+        self.client.weekly.restore()
+        self.assertFalse(self.client.state.schedule_draft_enabled_days[0])
+
+    async def test_start_fail_closed_and_different_transaction_not_stopped(self):
+        plan = await self.online_plan()
+        await plan.apply()
+        for key, bad in [("sensor.pong", "20000"), ("sensor.tx", "8"),
+                         ("sensor.connector", "Available"), ("switch.example", "on")]:
+            old = self.values[key]
+            self.values[key] = bad
+            await plan.tick(self.monday)
+            self.values[key] = old
+        self.client.state.mode_received_at -= timedelta(seconds=91)
+        await plan.tick(self.monday)
+        self.hass.services.async_call.assert_not_awaited()
+        await self.packet(0x020C, b"\xaa")
+        await plan.tick(self.monday)
+        self.values.update({"sensor.tx": "1", "switch.example": "on"})
+        await plan.tick(self.monday + timedelta(seconds=20))
+        self.values["sensor.tx"] = "2"
+        await plan.tick(self.monday + timedelta(hours=2))
+        self.assertEqual(self.hass.services.async_call.await_count, 1)
+        self.assertIsNone(plan.data["run"])
+
+    async def test_missing_mapping_and_offline_never_start_ocpp(self):
+        plan = await self.online_plan()
+        control = plan.options.pop("ocpp_control")
+        with self.assertRaisesRegex(ValueError, "OCPP entities"):
+            await plan.apply()
+        await self.packet(0x020C, b"\x55")
+        await plan.apply()
+        plan.options["ocpp_control"] = control
+        await plan.tick(self.monday)
+        self.hass.services.async_call.assert_not_awaited()
+        self.assertTrue(plan.pending)
+
+    async def test_mode_change_syncs_saved_week_once(self):
+        plan = await self.online_plan()
+        await plan.apply()
+        await self.packet(0x020C, b"\x55")
+        await self.packet(0x000D, self.unplugged())
+        original = b"\x02" + P.repeated_schedule_payload(60, 30, (True,) * 7)[1:]
+        saved = P.repeated_schedule_records_payload(plan.week)
+        self.simulate([b"\x55", original, self.unplugged(), saved, b"\x02" + saved[1:]])
+        await self.client._poll_companion()
+        self.assertEqual(self.sent.count((0x810E, saved)), 1)
+        self.assertFalse(plan.pending)
+        self.assertEqual(plan.status(), "Bluetooth verified")
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_week_boundary_overlap_rejected(self):
+        plan = await self.online_plan()
+        self.client.stage_schedule_day_enabled(6, True)
+        self.client.stage_schedule_day_time(6, start_minute=1380, stop_minute=60)
+        self.client.stage_schedule_day_time(0, start_minute=30, stop_minute=90)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            await plan.apply()
+        plan.store.async_save.assert_not_awaited()
+
     async def test_already_offline_read_only(self):
         self.simulate([b"\x55", b"\x02" + P.repeated_schedule_payload(60, 30, (True,) * 7)[1:]])
         await self.client.set_companion_mode("offline")
@@ -375,7 +539,12 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         self.client.set_companion_mode = AsyncMock()
         await module.async_setup_entry(self.hass, SimpleNamespace(runtime_data=self.client),
                                        buttons.extend)
-        self.assertEqual(len(buttons), 4)
+        self.assertEqual(len(buttons), 6)
+        self.assertTrue(buttons[4].available)
+        self.assertFalse(buttons[5].available)
+        self.client.weekly.apply = AsyncMock()
+        await buttons[5].async_press()
+        self.client.weekly.apply.assert_awaited_once_with()
         self.assertFalse(buttons[3]._attr_entity_registry_enabled_default)
         self.assertFalse(buttons[3].available)
         self.client.sync_offline_clock = AsyncMock()
@@ -448,11 +617,11 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         entries.async_unload_platforms = AsyncMock(return_value=True)
         with patch.object(SETUP, "OcularEvseClient", return_value=self.client):
             await SETUP.async_setup_entry(self.hass, entry)
-        entries.async_forward_entry_setups.assert_awaited_once_with(entry, ["binary_sensor", "sensor", "button"])
+        entries.async_forward_entry_setups.assert_awaited_once_with(entry, ["binary_sensor", "sensor", "button", "time", "switch"])
         sensors = []
         await SENSOR.async_setup_entry(self.hass, entry, sensors.extend)
         self.assertIn("unconfigured", [s.native_value for s in sensors])
         self.assertFalse(any(s._attr_unique_id.endswith("_power") for s in sensors))
         entry.options = {}
         await SETUP.async_unload_entry(self.hass, entry)
-        entries.async_unload_platforms.assert_awaited_once_with(entry, ["binary_sensor", "sensor", "button"])
+        entries.async_unload_platforms.assert_awaited_once_with(entry, ["binary_sensor", "sensor", "button", "time", "switch"])

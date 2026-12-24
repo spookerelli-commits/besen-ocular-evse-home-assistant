@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import time
 
@@ -16,10 +16,11 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .weekly import WeeklyPlan
 from .clock import CLOCK_DRIFT_THRESHOLD_SECONDS, charging_record_clock_difference
 from .const import (
     BLE_WRITE_TIMEOUT_SECONDS, BLUETOOTH_PATH_RETRY_SECONDS,
@@ -182,6 +183,7 @@ class OcularEvseClient:
     def __init__(self, hass: HomeAssistant, address: str, pin: str, user_id: str) -> None:
         self.hass = hass
         self.address = address
+        self.weekly = WeeklyPlan(self)
         self.companion = False
         self._next_mode_query = 0.0
         self._next_policy_query = self._next_ac_query = 0.0
@@ -227,6 +229,7 @@ class OcularEvseClient:
         self._time_response = asyncio.Event()
         self._time_response_success: bool | None = None
         self._offline_clock_pending = False
+        self._offline_schedule_payload: bytes | None = None
         self._offline_clock_payload: bytes | None = None
         self._clock_sync_lock = asyncio.Lock()
         self._clock_sync_task: asyncio.Task[None] | None = None
@@ -406,10 +409,22 @@ class OcularEvseClient:
                 minute=5,
                 second=0,
             )
+        if self.companion and self.weekly.remove_timer is None:
+            await self.weekly.load()
+
+            async def check_week(_now):
+                await self.weekly.tick(dt_util.now())
+
+            self.weekly.remove_timer = async_track_time_interval(
+                self.hass, check_week, timedelta(seconds=10)
+            )
         if self._runner is None:
             self._runner = self.hass.async_create_background_task(self._run(), "ocular_evse_ble")
 
     async def stop(self) -> None:
+        if self.weekly.remove_timer:
+            self.weekly.remove_timer()
+            self.weekly.remove_timer = None
         self._invalidate_mode()
         if self._remove_clock_listener is not None:
             self._remove_clock_listener()
@@ -737,17 +752,9 @@ class OcularEvseClient:
                 self._notify()
                 return
             if self.companion:
-                if schedule["action"] == 2 and self._mode_waiting == "schedule":
-                    days = {}
-                    for day, record in zip(_SCHEDULE_DAY_NAMES, schedule["records"], strict=True):
-                        start = record["start_minute"]
-                        end = (start + record["duration_minutes"]) % 1440
-                        days[day] = (
-                            f"{start // 60:02}:{start % 60:02}-{end // 60:02}:{end % 60:02}"
-                            if record["enabled"] else "disabled"
-                        )
-                    self.state.schedule_last_received = now_utc
-                    self._mode_reply("schedule", days)
+                kind = "schedule" if schedule["action"] == 2 else "schedule_write"
+                if self.offline_confirmed():
+                    self._mode_reply(kind, schedule["records"])
                 return
             enabled_days = schedule["enabled_days"]
             self.state.schedule_enabled_days = enabled_days
@@ -886,6 +893,11 @@ class OcularEvseClient:
             self._mode_future.set_result(value)
 
     def _clear_companion_samples(self) -> None:
+        if self.companion:
+            self.state.schedule_available = False
+            self.state.offline_schedule = None
+            self.weekly.pending = bool(self.weekly.week)
+            self.weekly.offline_status = "Waiting for unplugged idle charger"
         if self._offline_clock_pending:
             self.state.clock_sync_status = "Offline sync cancelled"
             self._offline_clock_pending = False
@@ -1007,6 +1019,18 @@ class OcularEvseClient:
                 await self.sync_offline_clock(automatic=True)
             except (BleakError, TimeoutError) as err:
                 _LOGGER.warning("Offline clock synchronization failed: %s", err)
+        elif self.weekly.pending and not self.weekly.busy and self._schedule_safe():
+            self.weekly.pending = False
+            self.weekly.offline_status = "Checking stored week"
+            try:
+                await self.edit_offline_schedule(apply=True)
+                self.weekly.offline_status = "Bluetooth verified"
+            except (BleakError, TimeoutError, ValueError) as err:
+                self.weekly.offline_status = "Sync failed. Check charger and apply again"
+                _LOGGER.warning("Weekly schedule not verified (%s)", type(err).__name__)
+            finally:
+                self.weekly.pending = False
+                self._notify()
         elif now >= self._next_mode_query:
             await self._query_mode()
         elif now >= self._next_policy_query and self.state.charger_mode:
@@ -1045,13 +1069,14 @@ class OcularEvseClient:
         """Explicit supervised request only. Never change mode on loss of OCPP."""
         if target not in ("online", "offline") or not self.companion:
             raise BleakError("Invalid companion mode request")
-        if self._mode_busy:
-            raise BleakError("A mode request is already in progress")
+        if self._mode_busy or self.weekly.busy or self.weekly.data.get("run"):
+            raise BleakError("Wait for the current operation or scheduled session to finish")
         if not self.state.authenticated or not self.state.connected or not self._client:
             raise BleakError("Charger is not authenticated")
         self._mode_busy = True
         self._mode_session = self._client
         self.state.offline_schedule = None
+        self.state.schedule_available = False
         try:
             self._notify()
             current = await self._mode_exchange("mode", CMD_MODE, MODE_QUERY)
@@ -1077,11 +1102,94 @@ class OcularEvseClient:
                 )
                 if self.state.charger_mode != "offline":
                     raise BleakError("Charger mode changed during schedule readback")
-                self.state.offline_schedule = records
+                self._accept_offline_records(records)
         finally:
             self._mode_session = None
             self._mode_busy = False
             self._next_mode_query = time.monotonic() + 60
+            self._notify()
+
+    @staticmethod
+    def _offline_records(records):
+        # Disabled records can contain sentinel times. Use editable defaults.
+        return tuple(
+            (True, r["start_minute"], r["duration_minutes"]) if r["enabled"]
+            else (False, 0, 359) for r in records
+        )
+
+    def _accept_offline_records(self, records):
+        if not self.offline_confirmed():
+            raise BleakError("Lost Offline mode during schedule readback")
+        state = self.state
+        values = self._offline_records(records)
+        state.schedule_enabled_days = tuple(r[0] for r in values)
+        state.schedule_start_minutes = tuple(r[1] for r in values)
+        state.schedule_duration_minutes_by_day = tuple(r[2] for r in values)
+        state.offline_schedule = {}
+        for day, (enabled, start, duration) in zip(_SCHEDULE_DAY_NAMES, values, strict=True):
+            end = (start + duration) % 1440
+            state.offline_schedule[day] = (
+                f"{start // 60:02}:{start % 60:02}-{end // 60:02}:{end % 60:02}"
+                if enabled else "disabled"
+            )
+        state.schedule_available = True
+        state.schedule_last_received = datetime.now(timezone.utc)
+        if not self.weekly.week and not state.schedule_draft_dirty:
+            self._reset_schedule_draft()
+
+    def _schedule_safe(self):
+        return (
+            self.companion and self.offline_idle() and not self._offline_clock_pending
+            and self.state.offline_ac["raw_plug_state"] == 1
+            and self.state.offline_ac["raw_protocol_state"] == 12
+            and not self.state.offline_ac["error_bitfield"]
+        )
+
+    def can_apply_offline_schedule(self):
+        return bool(self.weekly.week and self._schedule_safe() and not self._mode_busy)
+
+    async def edit_offline_schedule(self, *, apply=False):
+        """Reconcile only the committed plan. Never send an in-progress draft."""
+        if not self.companion or self._mode_busy or not self.offline_confirmed():
+            raise BleakError("Wait for confirmed Offline mode")
+        if apply and not self.can_apply_offline_schedule():
+            raise BleakError("A saved week and unplugged idle charger are required")
+        state = self.state
+        draft = self.weekly.week
+        self._mode_busy = True
+        self._mode_session = self._client
+        state.schedule_available = False
+        state.offline_schedule = None
+        try:
+            self._notify()
+            if await self._mode_exchange("mode", CMD_MODE, MODE_QUERY) != "offline":
+                raise BleakError("Schedule access blocked while Online")
+            command = CMD_SET_GET_REPEATED_SCHEDULE
+            query = repeated_schedule_payload()
+            records = await self._mode_exchange("schedule", command, query)
+            if not apply:
+                self._accept_offline_records(records)
+                return
+            payload = repeated_schedule_records_payload(draft)
+            expected = self._offline_records(parse_repeated_schedule(payload)["records"])
+            if self._offline_records(records) == expected:
+                self._accept_offline_records(records)
+                state.schedule_last_verified = state.schedule_last_received
+                return
+            await self._mode_exchange("ac", CMD_REQUEST_CHARGE_STATUS, b"")
+            if not self._schedule_safe():
+                raise BleakError("Offline idle and disconnected vehicle required")
+            self._offline_schedule_payload = payload
+            echo = await self._mode_exchange("schedule_write", command, payload)
+            actual = await self._mode_exchange("schedule", command, query)
+            if self._offline_records(echo) != expected or self._offline_records(actual) != expected:
+                raise BleakError("Schedule not verified. Read again and check the charger")
+            self._accept_offline_records(actual)
+            state.schedule_last_verified = state.schedule_last_received
+        finally:
+            self._offline_schedule_payload = None
+            self._mode_session = None
+            self._mode_busy = False
             self._notify()
 
     async def _query_mode(self) -> None:
@@ -1119,6 +1227,8 @@ class OcularEvseClient:
                     and self._offline_clock_payload is not None and data == self._offline_clock_payload)
                 or (self._mode_waiting == "stop" and command == CMD_CHARGE_STOP
                     and data == charge_stop_payload(self.user_id))
+                or (self._mode_waiting == "schedule_write" and command == CMD_SET_GET_REPEATED_SCHEDULE
+                    and self._offline_schedule_payload is not None and data == self._offline_schedule_payload)
                 or (self._mode_waiting == "schedule" and command == CMD_SET_GET_REPEATED_SCHEDULE
                     and data == repeated_schedule_payload())
             ):
@@ -1149,6 +1259,11 @@ class OcularEvseClient:
                 self._poll_pending[command & 0x7FFF] = time.monotonic() + MODE_REPLY_SECONDS
             if manual and command == CMD_REQUEST_CHARGE_STATUS and not self.offline_confirmed():
                 raise BleakError("Lost Offline mode during status request")
+            if manual and command == CMD_SET_GET_REPEATED_SCHEDULE:
+                if not self.offline_confirmed():
+                    raise BleakError("Lost Offline mode before schedule exchange")
+                if self._mode_waiting == "schedule_write" and not self._schedule_safe():
+                    raise BleakError("Unplug the vehicle and check Offline idle status")
             if self.companion and command == CMD_SET_TIME:
                 if not manual or not self.offline_idle():
                     raise BleakError("Offline idle state changed before clock write")

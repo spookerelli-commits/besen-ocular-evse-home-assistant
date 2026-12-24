@@ -16,6 +16,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bo
         hass, entry.data["address"], entry.data[CONF_PIN], entry.data.get(CONF_USER_ID, DEFAULT_USER_ID)
     )
     client.companion = entry.options.get(CONF_COMPANION, False)
+    client.weekly.options = dict(entry.options)
     entry.runtime_data = client
     await client.load_charging_records()
     # Register/reuse the main device before concurrently loading child platforms.

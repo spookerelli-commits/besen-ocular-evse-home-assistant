@@ -8,6 +8,9 @@
         "data": {
           "ocpp_companion": "OCPP companion (clock sync on Offline transition, no Bluetooth start)",
           "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_control": "OCPP Charge Control switch (optional)",
+          "ocpp_transaction": "OCPP Transaction ID sensor (optional)",
+          "ocpp_connector": "OCPP Connector Status sensor (optional)",
           "ocpp_pong": "OCPP latency pong sensor (optional)",
           "address": "Bluetooth address",
           "pin": "EVSEMaster PIN",
@@ -29,6 +32,9 @@
         "data": {
           "ocpp_companion": "OCPP companion",
           "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_control": "OCPP Charge Control switch (optional)",
+          "ocpp_transaction": "OCPP Transaction ID sensor (optional)",
+          "ocpp_connector": "OCPP Connector Status sensor (optional)",
           "ocpp_pong": "OCPP latency pong sensor (optional)"
         }
       }
@@ -49,6 +55,8 @@
       "plug_connected": {"name": "Vehicle plugged in"}
     },
     "button": {
+      "discard_week": {"name": "Discard weekly edits"},
+      "apply_week": {"name": "Apply weekly schedule"},
       "sync_offline_clock": {"name": "Synchronize Offline clock"},
       "stop_offline": {"name": "Stop Offline charging"},
       "set_mode_offline": {"name": "Set Offline and read schedule"},
@@ -93,6 +101,7 @@
     "sensor": {
       "start_policy": {"name": "Charger start policy"},
       "offline_output": {"name": "Offline charging status"},
+      "weekly_schedule": {"name": "Weekly schedule status"},
       "charger_mode": {"name": "Charger mode over Bluetooth"},
       "ocpp_reports": {"name": "OCPP pong reports"},
       "status": {"name": "Status"},

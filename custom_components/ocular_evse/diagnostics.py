@@ -56,5 +56,5 @@ async def async_get_config_entry_diagnostics(
             "offline_schedule_cached": state.offline_schedule is not None,
             "offline_sample_fresh": client.offline_sample() is not None,
         }
-        result["schedule"] = {"writes_enabled": False}
+        result["schedule"] = {"writes_enabled": client.can_apply_offline_schedule()}
     return result

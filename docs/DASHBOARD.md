@@ -27,6 +27,16 @@ in link status with the OCPP charging data. Offline charging status is
 expected to be unavailable while Online. Keep mode and Stop buttons off
 the monitoring dashboard.
 
+### Weekly editor
+
+Create a single Entities card using the Repeated charging device. Add
+Weekly schedule status, Schedule changes pending, the all-days time fields
+and each weekday's switch, start and stop. Turn off the header toggle.
+Add two Button cards for Discard weekly edits and Apply weekly schedule.
+Use confirmation for Apply. Leave this editor visible for both modes.
+Show Charger mode over Bluetooth and OCPP pong reports alongside the week.
+The integration chooses the execution path. No helper automations are needed.
+
 ## Standalone dashboard
 
 The four-view example targets Home Assistant 2026.11+ and standalone

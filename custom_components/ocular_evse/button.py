@@ -29,6 +29,7 @@ async def async_setup_entry(
         async_add_entities([
             CompanionModeButton(client, "offline"), CompanionModeButton(client, "online"),
             OfflineStopButton(client), OfflineClockButton(client),
+            WeeklyButton(client, False), WeeklyButton(client, True),
         ])
         return
     async_add_entities((
@@ -38,6 +39,29 @@ async def async_setup_entry(
         OcularActionButton(client, "start_once_off", client.start_once_off_charging, DEVICE_ONCE_OFF),
         OcularActionButton(client, "synchronize_time", client.synchronize_time),
     ))
+
+
+class WeeklyButton(OcularEntity, ButtonEntity):
+    def __init__(self, client, apply):
+        self._apply = apply
+        self._attr_translation_key = "apply_week" if apply else "discard_week"
+        super().__init__(client, self._attr_translation_key, DEVICE_REPEATED)
+
+    @property
+    def available(self):
+        c = self.client
+        return not c._mode_busy and not c.weekly.busy and (
+            not self._apply or c.weekly.online() or c.offline_confirmed()
+        )
+
+    async def async_press(self):
+        try:
+            if self._apply:
+                await self.client.weekly.apply()
+            else:
+                self.client.weekly.restore()
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
 
 
 class CompanionModeButton(OcularEntity, ButtonEntity):

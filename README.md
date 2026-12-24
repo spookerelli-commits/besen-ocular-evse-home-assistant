@@ -10,7 +10,7 @@ firmware changes.
 | Profile | Who controls charging? | What this integration provides |
 | --- | --- | --- |
 | Standalone (default) | Home Assistant over Bluetooth | Charging controls, current limit, schedules, clock maintenance and telemetry |
-| OCPP companion (experimental) | Your separate OCPP integration | Bluetooth diagnostics, supervised mode changes, Offline schedule inspection, clock sync and manual Offline Stop |
+| OCPP companion (experimental) | Your separate OCPP integration | Bluetooth diagnostics, supervised mode changes, shared weekly scheduling, clock sync and manual Offline Stop |
 
 Upgrading preserves the existing standalone profile. If you use Bluetooth
 alone, skip to [Installation](#installation).
@@ -23,8 +23,8 @@ OCPP URL or charger ID. Selecting the profile only changes Home Assistant's
 Bluetooth behaviour. It does not put the charger Online.
 
 Before switching profiles, unplug the vehicle and review any automations
-that use standalone entities. Those controls will be unavailable in companion
-mode.
+that use standalone entities. Standalone start and current controls are unavailable in companion
+mode. The weekday and time entities are shared.
 
 1. For a new entry select **OCPP companion** during setup. For an existing
    entry open **Settings → Devices & services → BESEN / Ocular EVSE → Configure**.
@@ -44,8 +44,46 @@ the configured mode after authentication and roughly every minute. A valid
 reply gives `online` or `offline`. It expires after 90 seconds. Online can
 remain selected throughout an Ethernet outage. Use OCPP for charging status,
 current, power and session data. Bluetooth may show idle during charging.
-The companion never changes mode automatically. It sends no start,
-schedule-write or OCPP commands.
+The companion never changes mode automatically. A network outage while Online
+does not put the charger Offline.
+
+### One weekly schedule for both modes
+
+In Configure, select **Charge Control**, **Connector Status**, **Transaction
+ID** and **Latency Pong** from the same OCPP charger. Leave these unmapped
+for Bluetooth-only operation. Disable competing charging automations before
+using this feature. No saved week exists until you press **Apply weekly schedule**.
+
+1. Choose weekdays and start and stop times in Repeated charging. The
+   all-days fields set a common time. Each weekday can then be edited.
+   Earlier stops cross midnight. Equal times and overlaps are blocked.
+2. **Discard weekly edits** restores the last saved week. **Apply weekly
+   schedule** saves all seven days in HA. This authorises future automatic
+   Offline synchronisation, including after reconnection or HA restart.
+3. Check **Weekly schedule status**. Its attributes include the saved week,
+   last event and scheduled OCPP stop timestamp. Review the physical charger
+   before relying on a newly synced schedule.
+
+**Online** uses the HA local clock and the OCPP Charge Control switch. HA
+must be running. Plug in before the start. The scheduler checks every ten
+seconds during the start minute for fresh Online mode and pong data,
+Preparing status, no transaction and Charge Control off. It does not catch
+up missed starts. It tracks the observed transaction ID and original stop
+deadline across restarts and later edits. A stop is attempted only for that
+transaction. If the connection drops, check the vehicle directly. HA cannot
+guarantee a stop while unavailable. Avoid concurrent manual starts or
+changing mappings or profiles during a session.
+
+**Offline** uses the charger's clock. The integration waits for fresh idle,
+unplugged readings and compares the saved week with the charger. A difference
+replaces the entire stored week, including edits made in other apps. A write
+requires an echo and separate readback. Wait for **Bluetooth verified**.
+Until then the previous schedule may still operate. Verify local time on
+the charger. Disabling every weekday removes the schedule and may permit
+charging outside your preferred hours.
+
+Unknown mode blocks new actions. An already tracked OCPP stop is still
+checked if Bluetooth becomes unavailable. There is no automatic failover.
 
 ### Offline clock
 
@@ -297,7 +335,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.5.4**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.5.5**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

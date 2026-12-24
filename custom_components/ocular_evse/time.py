@@ -51,7 +51,7 @@ class OcularScheduleTime(OcularEntity, TimeEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.client.state.schedule_available
+        return self.client.companion or (super().available and self.client.state.schedule_available)
 
     @property
     def native_value(self) -> time | None:
@@ -81,7 +81,7 @@ class OcularDailyScheduleTime(OcularEntity, TimeEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.client.state.schedule_available
+        return self.client.companion or (super().available and self.client.state.schedule_available)
 
     @property
     def native_value(self) -> time | None:

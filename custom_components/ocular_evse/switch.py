@@ -22,6 +22,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    if client.companion:
+        async_add_entities([OcularScheduleDaySwitch(client, day) for day in range(7)])
+        return
     async_add_entities((
         OcularChargingSwitch(client),
         OcularScheduleEnabledSwitch(client),
@@ -59,7 +62,7 @@ class OcularScheduleEnabledSwitch(OcularEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.client.state.schedule_available
+        return self.client.companion or (super().available and self.client.state.schedule_available)
 
     @property
     def is_on(self) -> bool:
@@ -82,7 +85,7 @@ class OcularScheduleDaySwitch(OcularEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.client.state.schedule_available
+        return self.client.companion or (super().available and self.client.state.schedule_available)
 
     @property
     def is_on(self) -> bool:

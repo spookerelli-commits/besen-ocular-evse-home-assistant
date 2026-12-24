@@ -21,7 +21,13 @@ def _profile_fields(options):
     source = vol.Optional(CONF_PONG)
     if options.get(CONF_PONG):
         source = vol.Optional(CONF_PONG, description={"suggested_value": options[CONF_PONG]})
+    links = {}
+    for key, domain in (("ocpp_control", "switch"), ("ocpp_transaction", "sensor"),
+                        ("ocpp_connector", "sensor")):
+        field = vol.Optional(key, description={"suggested_value": options[key]}) if options.get(key) else vol.Optional(key)
+        links[field] = EntitySelector(EntitySelectorConfig(domain=domain, integration="ocpp"))
     return {
+        **links,
         vol.Required(CONF_COMPANION, default=options.get(CONF_COMPANION, False)): bool,
         source: EntitySelector(EntitySelectorConfig(domain="sensor", integration="ocpp")),
         vol.Optional(
@@ -82,7 +88,8 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 data = dict(user_input)
                 data[CONF_ADDRESS] = address
-                profile_keys = (CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT)
+                profile_keys = (CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT,
+                                "ocpp_control", "ocpp_transaction", "ocpp_connector")
                 options = {key: data.pop(key) for key in profile_keys if key in data}
                 return self.async_create_entry(
                     title="BESEN / Ocular EVSE", data=data, options=options

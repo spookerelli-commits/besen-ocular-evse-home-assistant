@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.5.4** (experimental companion, standalone by default).
+- Current source: **v0.5.5** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,16 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.5.5 - 2026-12-24
+
+- Add one persistent weekly schedule for companion mode. Online uses the
+  selected HA OCPP entities and tracks the scheduled transaction. Offline
+  compares all seven days and synchronises an unplugged idle charger with
+  echo and readback verification. No schedule is active until applied.
+- Add schedule status, draft discard and apply buttons, and regression
+  tests for midnight, restart, mode changes and conflicting sessions.
+  Live hardware validation pending.
 
 ### v0.5.4 - 2026-12-24
 

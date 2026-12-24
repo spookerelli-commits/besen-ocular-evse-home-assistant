@@ -150,7 +150,8 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         flow._abort_if_unique_id_configured = Mock()
         flow.async_create_entry = Mock(side_effect=lambda **data: data)
         profile = {"ocpp_companion": True, "ocpp_pong": "sensor.example",
-                   "ocpp_pong_timeout": 15}
+                   "ocpp_pong_timeout": 15, "ocpp_control": "switch.example",
+                   "ocpp_transaction": "sensor.tx", "ocpp_connector": "sensor.connector"}
         result = await flow.async_step_user({
             "address": "02:00:00:00:00:ab", "pin": "000000", **profile,
         })
