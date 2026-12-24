@@ -26,7 +26,22 @@ def _profile_fields(options):
                         ("ocpp_connector", "sensor")):
         field = vol.Optional(key, description={"suggested_value": options[key]}) if options.get(key) else vol.Optional(key)
         links[field] = EntitySelector(EntitySelectorConfig(domain=domain, integration="ocpp"))
+    for key, domain in (("solar_grid", "sensor"), ("solar_ev_power", "sensor"),
+                        ("solar_limit", "number")):
+        field = vol.Optional(key, description={"suggested_value": options[key]}) if options.get(key) else vol.Optional(key)
+        selector = {"domain": domain}
+        if key != "solar_grid":
+            selector["integration"] = "ocpp"
+        links[field] = EntitySelector(EntitySelectorConfig(**selector))
+    for key, default, low, high in (("solar_reserve", 200, 0, 5000),
+                                    ("solar_delay", 300, 30, 1800),
+                                    ("solar_voltage", 240, 200, 260),
+                                    ("solar_max", 32, 6, 32)):
+        links[vol.Optional(key, default=options.get(key, default))] = vol.All(
+            vol.Coerce(int), vol.Range(min=low, max=high)
+        )
     return {
+        vol.Optional("solar_charger", default=options.get("solar_charger", "")): str,
         **links,
         vol.Required(CONF_COMPANION, default=options.get(CONF_COMPANION, False)): bool,
         source: EntitySelector(EntitySelectorConfig(domain="sensor", integration="ocpp")),
@@ -89,7 +104,9 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
                 data = dict(user_input)
                 data[CONF_ADDRESS] = address
                 profile_keys = (CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT,
-                                "ocpp_control", "ocpp_transaction", "ocpp_connector")
+                                "ocpp_control", "ocpp_transaction", "ocpp_connector",
+                                "solar_grid", "solar_ev_power", "solar_limit", "solar_charger",
+                                "solar_max", "solar_reserve", "solar_delay", "solar_voltage")
                 options = {key: data.pop(key) for key in profile_keys if key in data}
                 return self.async_create_entry(
                     title="BESEN / Ocular EVSE", data=data, options=options

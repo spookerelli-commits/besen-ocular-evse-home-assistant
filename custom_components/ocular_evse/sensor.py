@@ -241,6 +241,9 @@ class WeekStatus(LiveCompanionDiagnostic):
     def extra_state_attributes(self):
         plan = self.client.weekly
         return {"saved_week": plan.week, "last_event": plan.last_event,
+                "solar_week": plan.solar.week, "solar_enabled": plan.solar.enabled,
+                "surplus_w": plan.solar.surplus, "target_a": plan.solar.target,
+                "solar_status": plan.solar.reason,
                 "stop_due": (plan.data.get("run") or {}).get("stop")}
 
 

@@ -64,7 +64,7 @@ using this feature. No saved week exists until you press **Apply weekly schedule
    last event and scheduled OCPP stop timestamp. Review the physical charger
    before relying on a newly synced schedule.
 
-**Online** uses the HA local clock and the OCPP Charge Control switch. HA
+**Online with solar disabled** uses the HA local clock and the OCPP Charge Control switch. HA
 must be running. Plug in before the start. The scheduler checks every ten
 seconds during the start minute for fresh Online mode and pong data,
 Preparing status, no transaction and Charge Control off. It does not catch
@@ -82,8 +82,67 @@ Until then the previous schedule may still operate. Verify local time on
 the charger. Disabling every weekday removes the schedule and may permit
 charging outside your preferred hours.
 
-Unknown mode blocks new actions. An already tracked OCPP stop is still
+Unknown mode blocks new starts. An already tracked OCPP stop is still
 checked if Bluetooth becomes unavailable. There is no automatic failover.
+
+### Surplus solar and overnight handover (experimental)
+
+Solar is off after an upgrade. Keep all solar weekdays off to retain the
+existing overnight-only start and stop behaviour. This feature targets a
+single-phase charger on connector 1 with OCPP Smart Charging. Test with the
+car able to accept charge and supervise the first sessions. The charger
+may draw more than requested at startup. A command acknowledgement alone
+does not prove that the current limit is being enforced.
+
+**Configure the inputs** under the companion integration's options. Keep
+the four OCPP mappings above. Add the following fields for the same charger.
+
+| Field | Selection |
+| --- | --- |
+| OCPP charger ID | Charger identity accepted by [OCPP start transaction](https://github.com/lbbrhzn/ocpp/blob/main/custom_components/ocpp/services.yaml). |
+| Net grid power | Signed W or kW, positive for import, negative for export. Must include the EV. Do not select solar generation. |
+| EV active import power | OCPP measured charger power, W or kW. |
+| Session Current Limit | OCPP session number in amps with an entity ID ending in `_session_current_limit`. The station maximum is a separate control. |
+| Nominal voltage / maximum | Defaults of 240 V and 32 A. Set the cap within the installation and charger limits. It also applies to overnight charging when solar mode is enabled. |
+| Export reserve / delay | Defaults of 200 W and 300 seconds of continuous surplus before starting or resuming. |
+
+**Set the week** on Repeated charging. Solar start and stop initially show
+08:00 and 18:00. Set common or individual times, enable the desired solar
+weekdays and press **Apply weekly schedule**. At least one enabled solar
+day selects continuous transaction management for the whole week. Each
+window belongs to its start day and can cross midnight. Overnight wins when
+windows overlap. To run solar only, disable the overnight weekdays. Remember
+that an empty overnight week can remove restrictions in Bluetooth Offline mode.
+
+| State | Controller behaviour |
+| --- | --- |
+| Plugged in outside a qualifying window | Wait in Preparing without starting a transaction. |
+| Eligible solar window | Request 6 A through the OCPP limited start action. No unrestricted retry. |
+| Charging from surplus | Add measured EV load back to net export, subtract reserve and divide by nominal voltage. Round down to whole amps. Step up by 1 A after sustained headroom. Reduce faster on import. |
+| Surplus below 6 A or outside both windows | Request 0 A on the tracked transaction. Resume after sustained surplus. |
+| Overnight window | Start or resume at the configured cap, including a late plug-in. |
+| Unplug or manual stop | Release the transaction. After a completed session the charger may need unplugging and reconnecting. |
+
+The controller checks every ten seconds. For solar regulation it rejects
+grid samples older than 45 seconds and EV power older than 90 seconds.
+It allows for slower EV reporting during startup and ramp steps. With
+fresh OCPP control, loss of valid power data during solar charging requests
+a pause. HA or network loss can leave the previous limit in force. Check the
+charger directly after any failure. The export reserve reduces incidental
+imports but cannot eliminate them. The controller does not manage batteries
+or change charger mode.
+
+Use **Weekly schedule status** for the saved windows, solar status,
+estimated surplus, target amps and last event. Compare actual power with
+the target. Stop an owned session before enabling or disabling solar,
+changing mappings or switching profiles. No solar windows are written
+to Bluetooth. Only the overnight week is synchronised Offline.
+
+**First test** Confirm that grid power goes negative when exporting and
+check that the car waits in Preparing. Watch the first 6 A request and
+measured power, a 0 A suspension and a resumption. Check that the transaction
+ID stays the same at the overnight boundaries. Verify physical behaviour
+after a prolonged pause. Automated tests do not establish hardware support.
 
 ### Offline clock
 
@@ -335,7 +394,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.5.5**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.0**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

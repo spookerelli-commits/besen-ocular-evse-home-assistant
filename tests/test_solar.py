@@ -1,0 +1,244 @@
+"""Synthetic HA states and OCPP service calls for the dual-window scheduler."""
+
+from datetime import datetime, timedelta, timezone, time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+import test_startup_energy as harness
+
+CLIENT, SENSOR, _, TIMES = harness.load_integration(include_time=True)
+
+
+class SolarTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.hass = Mock()
+        self.calls = self.hass.services.async_call = AsyncMock()
+        self.client = CLIENT.OcularEvseClient(self.hass, "00:00:00:00:00:00", "000000", "Test")
+        self.client.companion = True
+        self.client._send = AsyncMock()
+        self.s = self.client.state
+        self.s.connected = self.s.authenticated = True
+        self.s.charger_mode = "online"
+        self.p = self.client.weekly
+        self.p.store = SimpleNamespace(async_save=AsyncMock(), async_load=AsyncMock())
+        self.p.options = dict(ocpp_control="switch.ev", ocpp_connector="sensor.connector",
+                              ocpp_transaction="sensor.tx", ocpp_pong="sensor.pong",
+                              solar_grid="sensor.grid", solar_ev_power="sensor.ev",
+                              solar_limit="number.test_session_current_limit", solar_charger="example", solar_delay=30)
+        self.values = dict(ev="0", grid="-2000", session="unavailable", connector="Preparing",
+                           tx="0", pong="25")
+        self.control = "off"
+        self.units = dict(grid="W", ev="kW", session="A", pong="ms")
+        self.age = {}
+        self.hass.states.get.side_effect = self.read
+        self.base = datetime(2026, 12, 28, 10, tzinfo=timezone.utc)
+        self.now = self.base
+        self.s.mode_received_at = datetime.now(timezone.utc)
+        for day in range(7):
+            self.client.stage_schedule_day_enabled(day, True)
+        self.client.stage_schedule_all_days_time(start_minute=0, stop_minute=359)
+        self.p.solar.stage(None, enabled=True)
+        await self.p.apply()
+
+    def read(self, key):
+        name = "session" if key.endswith("_session_current_limit") else key.split(".")[1]
+        stamp = datetime.now(timezone.utc) if name == "pong" else self.now
+        return SimpleNamespace(state=self.control if key == "switch.ev" else self.values[name],
+                               attributes={"unit_of_measurement": self.units.get(name)},
+                               last_reported=stamp - timedelta(seconds=self.age.get(name, 0)))
+
+    async def tick(self, seconds):
+        self.now = self.base + timedelta(seconds=seconds)
+        self.s.mode_received_at = datetime.now(timezone.utc)
+        await self.p.tick(self.now)
+
+    async def begin(self):
+        for i in (0, 10, 20, 30):
+            await self.tick(i)
+        self.calls.assert_awaited_once_with(
+            "ocpp", "start_transaction", {"devid": "example", "conn_id": 1, "limit_amps": "6"},
+            blocking=True)
+        self.control = "on"
+        self.values.update(tx="42", session="6", ev="1.44", connector="Charging", grid="-560")
+        await self.tick(40)
+        self.assertEqual(self.p.data["run"]["id"], "42")
+        self.calls.reset_mock()
+
+    def limit(self, amps):
+        self.calls.assert_awaited_once_with(
+            "number", "set_value", {"entity_id": "number.test_session_current_limit", "value": amps}, blocking=True)
+        self.calls.reset_mock()
+
+    async def test_preparing_waits_for_continuous_export(self):
+        for i in range(0, 60, 10):
+            self.values["grid"] = "120" if i == 20 else "-2000"
+            await self.tick(i)
+        self.calls.assert_not_awaited()
+        await self.tick(60)
+        self.assertEqual(self.calls.await_count, 1)
+
+    async def test_overnight_handover_and_back(self):
+        await self.begin()
+        await self.tick(8 * 3600)
+        self.limit(0)
+        self.values.update(session="0", ev="0", connector="SuspendedEVSE", grid="400")
+        await self.tick(14 * 3600)
+        self.limit(32)
+        self.values.update(session="32", connector="Charging")
+        await self.tick(14 * 3600 + 359 * 60)
+        self.limit(0)
+        self.assertEqual(self.p.data["run"]["id"], "42")
+        self.client._send.assert_not_awaited()
+
+    async def test_overnight_first_late_plug(self):
+        await self.tick(15 * 3600)
+        self.calls.assert_awaited_once_with(
+            "ocpp", "start_transaction", {"devid": "example", "conn_id": 1, "limit_amps": "32"},
+            blocking=True)
+
+    async def test_ramp_then_cloud_then_resume(self):
+        await self.begin()
+        for i in range(110, 171, 10):
+            await self.tick(i)
+        self.limit(7)
+        self.values.update(session="7", ev="1.68", grid="700")
+        await self.tick(180)
+        self.limit(0)
+        self.values.update(session="0", ev="1.68", grid="-450", connector="SuspendedEVSE")
+        for i in range(190, 240, 10):
+            await self.tick(i)
+        self.calls.assert_not_awaited()
+        self.values.update(grid="-2100")
+        for i in range(240, 271, 10):
+            await self.tick(i)
+        self.limit(6)
+
+    async def test_invalid_meter_never_starts(self):
+        for val in ["nan", "-inf", "unavailable", "unknown", "3000", "-1639"]:
+            self.values["grid"] = val
+            for i in (0, 10, 20, 30):
+                await self.tick(i)
+        self.values["grid"] = "-4"
+        self.units["grid"] = "kW"
+        self.age["grid"] = 50
+        for i in (0, 10, 20, 30):
+            await self.tick(i)
+        self.calls.assert_not_awaited()
+
+    async def test_stale_ev_power_suspends(self):
+        await self.begin()
+        self.age["ev"] = 91
+        await self.tick(120)
+        self.limit(0)
+
+    async def test_external_transaction_not_touched(self):
+        await self.begin()
+        self.values["tx"] = "98"
+        await self.tick(50)
+        await self.tick(14 * 3600)
+        self.assertIsNone(self.p.data["run"])
+        self.calls.assert_not_awaited()
+
+    async def test_rejected_start_no_unlimited_fallback(self):
+        self.calls.side_effect = RuntimeError("rejected")
+        with self.assertLogs(level="ERROR"):
+            for i in range(0, 150, 10):
+                await self.tick(i)
+        self.assertEqual(self.calls.await_count, 1)
+        self.assertTrue(self.p.data["solar_hold"])
+
+    async def test_reconnect_requires_new_plug(self):
+        await self.begin()
+        self.values.update(tx="0", connector="Finishing")
+        self.control = "off"
+        await self.tick(50)
+        await self.tick(14 * 3600)
+        self.calls.assert_not_awaited()
+        self.values["connector"] = "Available"
+        await self.tick(14 * 3600 + 10)
+        self.values["connector"] = "Preparing"
+        await self.tick(14 * 3600 + 20)
+        self.assertEqual(self.calls.await_count, 1)
+
+    async def test_restart_resumes_only_matching_mapping(self):
+        await self.begin()
+        old = self.p
+        self.p = CLIENT.WeeklyPlan(self.client)
+        self.p.options = old.options.copy()
+        self.p.store = old.store
+        self.p.store.async_load.return_value = old.data.copy()
+        await self.p.load()
+        self.p.options["solar_limit"] = "number.other"
+        await self.tick(8 * 3600)
+        self.calls.assert_not_awaited()
+        self.p.options = old.options
+        await self.tick(8 * 3600 + 10)
+        self.limit(0)
+
+    async def test_discard_and_invalid_solar_day(self):
+        entity = TIMES.SolarTime(self.client, 0, False)
+        await entity.async_set_value(time(18))
+        with self.assertRaises(ValueError):
+            await self.p.apply()
+        self.p.restore()
+        self.assertEqual(entity.native_value, time(8))
+        self.assertFalse(self.s.schedule_draft_dirty)
+        self.p.options.pop("solar_limit")
+        with self.assertRaisesRegex(ValueError, "session limit"):
+            await self.p.apply()
+
+    async def test_offline_blocks_ocpp(self):
+        self.s.charger_mode = "offline"
+        for i in (0, 10, 20, 30, 14 * 3600):
+            await self.tick(i)
+        self.calls.assert_not_awaited()
+        self.assertEqual(self.p.week[0], (True, 0, 359))
+
+    async def test_station_maximum_is_never_used(self):
+        self.p.options["solar_limit"] = "number.test_maximum_current"
+        with self.assertRaisesRegex(ValueError, "session limit"):
+            await self.p.apply()
+        await self.tick(14 * 3600)
+        self.calls.assert_not_awaited()
+
+    async def test_stale_grid_forces_pause_and_blocks_resume(self):
+        await self.begin()
+        self.age["grid"] = 46
+        await self.tick(50)
+        self.limit(0)
+        self.values["grid"] = "-3000"
+        self.values["session"] = "0"
+        for i in range(60, 150, 10):
+            await self.tick(i)
+        self.calls.assert_not_awaited()
+
+    async def test_initial_zero_readback_gets_explicit_limit(self):
+        for i in range(0, 40, 10):
+            await self.tick(i)
+        self.calls.reset_mock()
+        self.control = "on"
+        self.values.update(tx="42", session="0", connector="SuspendedEVSE")
+        await self.tick(40)
+        self.limit(6)
+        await self.tick(50)
+        self.calls.assert_not_awaited()
+
+    async def test_lagging_ev_meter_does_not_reverse_ramp(self):
+        await self.begin()
+        for i in range(110, 171, 10):
+            await self.tick(i)
+        self.limit(7)
+        self.values.update(session="7", ev="1.44", grid="-320")
+        await self.tick(180)
+        self.calls.assert_not_awaited()
+        self.values["grid"] = "500"
+        await self.tick(190)
+        self.limit(0)
+
+    async def test_limit_cap_and_priority(self):
+        self.p.options["solar_max"] = 16
+        self.p.solar.stage(0, start=30, end=600)
+        await self.p.apply()
+        await self.tick(15 * 3600)
+        self.assertEqual(self.calls.await_args.args[2]["limit_amps"], "16")

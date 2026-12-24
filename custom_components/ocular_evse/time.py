@@ -34,6 +34,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    if client.companion:
+        async_add_entities([
+            SolarTime(client, day, stop) for day in (None, *range(7)) for stop in (False, True)
+        ])
     async_add_entities((
         OcularScheduleTime(client, False), OcularScheduleTime(client, True),
         *(OcularDailyScheduleTime(client, day, is_stop) for day in range(7) for is_stop in (False, True)),
@@ -97,3 +101,27 @@ class OcularDailyScheduleTime(OcularEntity, TimeEntity):
             self.client.stage_schedule_day_time(self._day, stop_minute=minute)
         else:
             self.client.stage_schedule_day_time(self._day, start_minute=minute)
+
+
+class SolarTime(OcularEntity, TimeEntity):
+    """Local time for a solar window. These values never enter a BLE packet."""
+
+    def __init__(self, client, day, stop):
+        self.day = day
+        self.stop = stop
+        prefix = "solar" if day is None else f"solar_day_{day}"
+        self._attr_translation_key = prefix + ("_stop" if stop else "_start")
+        super().__init__(client, self._attr_translation_key, DEVICE_REPEATED)
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        _, start, duration = self.client.weekly.solar.draft[self.day or 0]
+        return _schedule_time(start, duration, self.stop)
+
+    async def async_set_value(self, value):
+        minutes = value.hour * 60 + value.minute
+        self.client.weekly.solar.stage(self.day, **{"end" if self.stop else "start": minutes})

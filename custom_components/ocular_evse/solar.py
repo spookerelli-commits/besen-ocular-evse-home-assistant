@@ -1,0 +1,269 @@
+"""Single-phase OCPP surplus control. No direct station or BLE current writes."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+
+DEFAULT_SOLAR = ((False, 480, 600),) * 7
+SOLAR_LINKS = ("solar_grid", "solar_ev_power", "solar_limit", "solar_charger")
+SOLAR_DEFAULTS = {
+    "solar_reserve": 200, "solar_delay": 300, "solar_voltage": 240, "solar_max": 32,
+}
+
+
+def in_window(week, now):
+    minute = now.weekday() * 1440 + now.hour * 60 + now.minute
+    return any(on and (minute - day * 1440 - start) % 10080 < duration
+               for day, (on, start, duration) in enumerate(week))
+
+
+def watts(state, now, max_age):
+    if state is None or not 0 <= (now - state.last_reported).total_seconds() <= max_age:
+        return None
+    unit = state.attributes.get("unit_of_measurement")
+    if unit not in ("kW", "W"):
+        return None
+    try:
+        value = float(state.state) * (1000 if unit == "kW" else 1)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+class SolarController:
+    def __init__(self, plan):
+        self.plan = plan
+        self.draft = DEFAULT_SOLAR
+        self.reason = "Disabled"
+        self.surplus = None
+        self.target = None
+        self.reset()
+        self.last_request = None
+        self.sent_at = 0
+
+    def reset(self):
+        self.since = None
+        self.last_sample = None
+        self.surplus = None
+        self.target = None
+
+    @property
+    def week(self):
+        return self.plan.data.get("solar", DEFAULT_SOLAR)
+
+    @property
+    def enabled(self):
+        return any(row[0] for row in self.week)
+
+    def stage(self, day, *, enabled=None, start=None, end=None):
+        rows = list(self.draft)
+        for i in range(7) if day is None else (day,):
+            on, old, length = rows[i]
+            first = old if start is None else start
+            last = (old + length) % 1440 if end is None else end
+            rows[i] = (on if enabled is None else enabled, first, (last - first) % 1440 or 1440)
+        self.draft = tuple(rows)
+        self.plan.client.state.schedule_draft_dirty = True
+        self.plan.client._notify()
+
+    def linked(self):
+        opts = self.plan.options
+        return (self.plan.linked() and all(str(opts.get(k) or "").strip() for k in SOLAR_LINKS)
+                and opts["solar_limit"].startswith("number.")
+                and opts["solar_limit"].endswith("_session_current_limit")
+                and len({opts[k] for k in ("solar_grid", "solar_ev_power", "ocpp_transaction",
+                                            "ocpp_connector", "ocpp_pong")}) == 5)
+
+    def mapping(self):
+        opts = self.plan.options
+        return {k: opts[k] for k in (*SOLAR_LINKS, "ocpp_control", "ocpp_connector", "ocpp_transaction")}
+
+    def desired(self, now, amps):
+        """Use measured net flow. Never count a paused EV's old draw as export."""
+        plan = self.plan
+        opts = {**SOLAR_DEFAULTS, **plan.options}
+        cap = opts["solar_max"]
+        voltage = opts["solar_voltage"]
+        stamp = now.timestamp()
+        if self.last_sample is not None and not 0 <= stamp - self.last_sample <= 35:
+            self.reset()
+        self.last_sample = stamp
+        self.surplus = None
+        if not plan.online():
+            self.reset()
+            self.reason = "Waiting for Online mode"
+            return 0
+        if in_window(plan.week, now):
+            self.reset()
+            self.reason = "Overnight"
+            return cap
+        if not in_window(self.week, now):
+            self.reset()
+            self.reason = "Outside windows"
+            return 0
+        get = plan.client.hass.states.get
+        grid = watts(get(opts["solar_grid"]), now, 45)
+        ev = watts(get(opts["solar_ev_power"]), now, 90) if amps else 0
+        if grid is None or ev is None or ev < 0:
+            self.reset()
+            self.reason = "Check power meters"
+            return 0
+        self.surplus = round(min(ev, amps * voltage) - grid)
+        allowed = min(cap, (self.surplus - opts["solar_reserve"]) // voltage)
+        # The grid meter may already include a ramp step that has not yet
+        # appeared on the slower EV meter. Hold while still exporting.
+        if 6 <= amps <= cap and grid <= -opts["solar_reserve"] and allowed < amps:
+            if 0 <= stamp - self.sent_at < 65:
+                self.since = None
+                self.reason = "Waiting for EV meter"
+                return amps
+        if allowed < 6:
+            self.since = None
+            self.reason = "Insufficient surplus"
+            return 0
+        if allowed <= amps:
+            self.since = None
+            self.reason = "Solar"
+            return allowed
+        if self.since is None:
+            self.since = stamp
+        delay = 60 if amps else opts["solar_delay"]
+        if stamp - self.since < delay:
+            self.reason = "Solar" if amps else "Qualifying surplus"
+            return amps
+        self.since = None
+        self.reason = "Solar"
+        return amps + 1 if amps else 6
+
+    async def start(self, now, amps):
+        p = self.plan
+        # Persist before issuing the one bounded start. Never fall back to switch.turn_on.
+        run = {"solar": True, "id": None, "requested": now.timestamp(),
+               "mapping": self.mapping(), "initial": amps, "stop": None}
+        await p.save(run=run)
+        if (not p.online() or not p.recent() or p.client._stop.is_set() or p.client._mode_busy
+                or p.value("ocpp_transaction") != "0" or p.value("ocpp_control") != "off"
+                or p.value("ocpp_connector") != "Preparing"):
+            await p.save(run=None)
+            self.reset()
+            return
+        p.last_event = f"Requested limited start at {amps} A"
+        async with asyncio.timeout(20):
+            await p.client.hass.services.async_call(
+                "ocpp", "start_transaction",
+                {"devid": p.options["solar_charger"].strip(), "conn_id": 1, "limit_amps": str(amps)},
+                blocking=True,
+            )
+
+    async def set_limit(self, run, now, amps):
+        p = self.plan
+        stamp = now.timestamp()
+        if self.last_request == amps and 0 <= stamp - self.sent_at < 60:
+            return
+        if (p.client._stop.is_set() or p.client._mode_busy or not p.recent()
+                or p.client.offline_confirmed() or (amps and not p.online())
+                or p.value("ocpp_transaction") != run["id"] or p.value("ocpp_control") != "on"):
+            return
+        self.last_request, self.sent_at = amps, stamp
+        p.last_event = f"Requested {amps} A"
+        async with asyncio.timeout(15):
+            await p.client.hass.services.async_call(
+                "number", "set_value", {"entity_id": p.options["solar_limit"], "value": amps},
+                blocking=True,
+            )
+
+    async def tick(self, now, run):
+        p = self.plan
+        if not self.linked() or (run and run["mapping"] != self.mapping()):
+            self.reset()
+            self.reason = "Check OCPP and solar mappings"
+            return
+        tx, switch, connector = (p.value(k) for k in ("ocpp_transaction", "ocpp_control", "ocpp_connector"))
+        if not p.recent() or p.client._mode_busy or p.client.offline_confirmed():
+            self.reset()
+            self.reason = "Waiting for OCPP or mode check"
+            return
+        if not run:
+            self.last_request = None
+            self.sent_at = 0
+            if connector == "Available" and tx == "0" and p.data.get("solar_hold"):
+                await p.save(solar_hold=False)
+            if p.data.get("solar_hold") or tx != "0" or switch != "off" or connector != "Preparing":
+                self.reset()
+                self.reason = "Waiting for plug cycle" if p.data.get("solar_hold") else "Waiting for Preparing"
+                return
+            if p.client.hass.states.get(p.options["solar_limit"]) is None:
+                self.reset()
+                self.reason = "Missing session current limit"
+                return
+            self.target = self.desired(now, 0)
+            if self.target:
+                await self.start(now, self.target)
+            return
+
+        if run["id"] is None:
+            age = now.timestamp() - run["requested"]
+            if not 0 <= age <= 60:
+                await p.save(run=None, solar_hold=True)
+                self.reset()
+                p.last_event = "Start unconfirmed. Check vehicle before reconnecting"
+                return
+            if not tx.isdecimal() or int(tx) <= 0 or switch != "on":
+                return
+            run = {**run, "id": tx}
+            await p.save(run=run)
+            p.last_event = "OCPP session confirmed"
+
+        if tx != run["id"] or switch != "on":
+            self.reset()
+            if tx == "0" and switch == "off":
+                await p.save(run=None, solar_hold=connector != "Available")
+                p.last_event = "OCPP session ended"
+            elif tx.isdecimal() and int(tx) > 0 and tx != run["id"]:
+                await p.save(run=None, solar_hold=True)
+                p.last_event = "Transaction changed. Control released"
+            return
+        if connector not in ("Preparing", "Charging", "SuspendedEV", "SuspendedEVSE"):
+            self.reset()
+            self.reason = "Check connector"
+            return
+        limit = p.client.hass.states.get(p.options["solar_limit"])
+        if (limit is None or limit.state == "unavailable"
+                or limit.attributes.get("unit_of_measurement") != "A"):
+            self.reset()
+            self.reason = "Session limit unavailable"
+            return
+        try:
+            reported = float(limit.state)
+        except (ValueError, TypeError):
+            reported = None
+        # Until the slider has a value, explicitly establish the start profile.
+        valid = reported is not None and math.isfinite(reported) and 0 <= reported <= 32
+        amps = int(reported) if valid else run["initial"]
+        if self.last_request is not None:
+            amps = min(amps, self.last_request)
+        if reported == self.last_request and self.last_request is not None:
+            # Allow an immediate correction if the device subsequently drifts.
+            self.last_request = None
+        # OCPP power arrives more slowly than grid samples. Allow one meter
+        # interval for a fresh reading after an accepted start/resume.
+        elapsed = now.timestamp() - max(run["requested"], self.sent_at)
+        if (0 <= elapsed < 75 and p.online() and in_window(self.week, now)
+                and not in_window(p.week, now) and self.last_request != 0
+                and (self.last_request == 6 or (not self.sent_at and run["initial"] == 6)
+                     or (self.sent_at and reported == 6))):
+            grid = watts(p.client.hass.states.get(p.options["solar_grid"]), now, 45)
+            self.target = 6 if grid is not None and grid <= 0 else 0
+            self.surplus = None
+            self.reason = "Solar start" if self.target else "Insufficient surplus"
+        else:
+            self.target = self.desired(now, amps)
+        if self.last_request is not None and self.target > self.last_request:
+            self.target = self.last_request
+            self.reason = "Waiting for limit readback"
+        if self.target and self.target > float(limit.attributes.get("max", 32)):
+            self.reason = "Check maximum scheduled current"
+            self.target = 0
+        if reported != self.target or (self.last_request is not None and self.last_request != self.target):
+            await self.set_limit(run, now, self.target)

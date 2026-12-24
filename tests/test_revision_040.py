@@ -151,7 +151,10 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         flow.async_create_entry = Mock(side_effect=lambda **data: data)
         profile = {"ocpp_companion": True, "ocpp_pong": "sensor.example",
                    "ocpp_pong_timeout": 15, "ocpp_control": "switch.example",
-                   "ocpp_transaction": "sensor.tx", "ocpp_connector": "sensor.connector"}
+                   "ocpp_transaction": "sensor.tx", "ocpp_connector": "sensor.connector",
+                   "solar_charger": "example", "solar_grid": "sensor.grid",
+                   "solar_ev_power": "sensor.power", "solar_limit": "number.test_session_current_limit",
+                   "solar_max": 16, "solar_reserve": 150, "solar_delay": 60, "solar_voltage": 230}
         result = await flow.async_step_user({
             "address": "02:00:00:00:00:ab", "pin": "000000", **profile,
         })

@@ -9,6 +9,7 @@ import math
 
 from homeassistant.helpers.storage import Store
 
+from .solar import SolarController
 from .const import CONF_PONG, CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ class WeeklyPlan:
         self.last_event = None
         self.remove_timer = None
         self.next_stop = 0
+        self.solar = SolarController(self)
 
     @property
     def week(self):
@@ -82,12 +84,17 @@ class WeeklyPlan:
 
     async def load(self):
         self.data = await self.store.async_load() or {}
+        if "solar" in self.data:
+            self.data["solar"] = validate_week(self.data["solar"])
         if self.week:
             self.data["week"] = validate_week(self.week)
             self.pending = True
+            if self.solar.enabled:
+                self.solar.reason = "Waiting for controller"
         self.restore()
 
     def restore(self):
+        self.solar.draft = self.solar.week
         s = self.client.state
         if self.week:
             s.schedule_draft_enabled_days, s.schedule_draft_start_minutes, s.schedule_draft_duration_minutes = zip(*self.week)
@@ -121,6 +128,8 @@ class WeeklyPlan:
             return self.offline_status
         if not self.online():
             return "Waiting for mode"
+        if self.solar.enabled:
+            return self.solar.reason
         if not any(row[0] for row in self.week):
             return "OCPP disabled"
         if not self.linked():
@@ -134,12 +143,20 @@ class WeeklyPlan:
         s = c.state
         week = validate_week(tuple(zip(s.schedule_draft_enabled_days, s.schedule_draft_start_minutes,
                                        s.schedule_draft_duration_minutes, strict=True)))
+        solar = validate_week(self.solar.draft)
+        active = any(row[0] for row in solar)
+        if active and not self.solar.linked():
+            raise ValueError("Configure charger ID, OCPP entities, session limit ending in _session_current_limit and both power meters")
+        if active != self.solar.enabled and self.data.get("run"):
+            raise ValueError("End the scheduled transaction before changing solar mode")
         if self.online() and any(row[0] for row in week) and not self.linked():
             raise ValueError("Select this charger's OCPP entities in Configure first")
         self.busy = True
         try:
-            await self.save(week=week)
-            s.schedule_draft_dirty = week != tuple(zip(
+            await self.save(week=week, solar=solar)
+            self.solar.reset()
+            self.solar.reason = "Waiting for controller" if active else "Disabled"
+            s.schedule_draft_dirty = solar != self.solar.draft or week != tuple(zip(
                 s.schedule_draft_enabled_days, s.schedule_draft_start_minutes,
                 s.schedule_draft_duration_minutes, strict=True
             ))
@@ -173,6 +190,10 @@ class WeeklyPlan:
             self.busy = False
 
     async def _tick(self, now):
+        run = self.data.get("run")
+        if (run and run.get("solar")) or (not run and self.solar.enabled):
+            await self.solar.tick(now, run)
+            return
         if not self.linked():
             if self.data.get("run"):
                 self.last_event = "OCPP mapping missing. Check vehicle"

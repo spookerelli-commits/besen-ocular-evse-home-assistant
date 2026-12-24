@@ -23,7 +23,10 @@ async def async_setup_entry(
 ) -> None:
     client = entry.runtime_data
     if client.companion:
-        async_add_entities([OcularScheduleDaySwitch(client, day) for day in range(7)])
+        async_add_entities([
+            *(OcularScheduleDaySwitch(client, day) for day in range(7)),
+            *(SolarDay(client, day) for day in range(7)),
+        ])
         return
     async_add_entities((
         OcularChargingSwitch(client),
@@ -96,3 +99,26 @@ class OcularScheduleDaySwitch(OcularEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         self.client.stage_schedule_day_enabled(self._day, False)
+
+
+class SolarDay(OcularEntity, SwitchEntity):
+    """Stage a solar day independently of the charger-stored week."""
+
+    def __init__(self, client, day):
+        self.day = day
+        self._attr_translation_key = f"solar_day_{day}"
+        super().__init__(client, self._attr_translation_key, DEVICE_REPEATED)
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def is_on(self):
+        return self.client.weekly.solar.draft[self.day][0]
+
+    async def async_turn_on(self, **kwargs):
+        self.client.weekly.solar.stage(self.day, enabled=True)
+
+    async def async_turn_off(self, **kwargs):
+        self.client.weekly.solar.stage(self.day, enabled=False)

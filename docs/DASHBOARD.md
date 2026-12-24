@@ -37,6 +37,20 @@ Use confirmation for Apply. Leave this editor visible for both modes.
 Show Charger mode over Bluetooth and OCPP pong reports alongside the week.
 The integration chooses the execution path. No helper automations are needed.
 
+### Solar controls
+
+On the same Repeated charging device add Solar start and Solar stop for
+common times. For each weekday add its solar switch and start and stop
+times alongside the existing overnight controls. Both use the same Apply
+and Discard buttons. Keep the header toggle disabled.
+
+For monitoring, show net grid power, OCPP Active Import Power, measured
+current and the Weekly schedule status entity. Its attributes include
+`solar_enabled`, `solar_week`, `solar_status`, `surplus_w` and `target_a`.
+Each saved weekday stores its enabled flag, local start minute and duration
+in minutes. Display the target separately from measured current. Solar
+regulation works only Online. See the [setup and test procedure](../README.md#surplus-solar-and-overnight-handover-experimental).
+
 ## Standalone dashboard
 
 The four-view example targets Home Assistant 2026.11+ and standalone
