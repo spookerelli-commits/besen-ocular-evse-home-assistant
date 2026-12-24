@@ -16,7 +16,10 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED
+from .const import (
+    CONF_PONG, CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT,
+    DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED,
+)
 from .entity import OcularEntity
 
 if TYPE_CHECKING:
@@ -83,11 +86,165 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    if client.companion:
+        async_add_entities([
+            StartPolicy(client), OfflineOutput(client),
+            ChargerMode(client),
+            OcppReports(
+                client, entry.options.get(CONF_PONG),
+                entry.options.get(CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT),
+            ),
+            *(OcularSensor(client, desc) for desc in SENSORS if desc.key in {
+                "integration_health", "reconnect_count", "last_packet_received", "last_clock_sync",
+                "last_disconnect_reason", "last_connection_error",
+            }),
+        ])
+        return
     async_add_entities(
         OcularAdvertisementSignalSensor(client, description)
         if description.key == "advertisement_rssi" else OcularSensor(client, description)
         for description in SENSORS
     )
+
+
+class CompanionDiagnostic(OcularEntity, SensorEntity):
+    """Refresh even when neither connection sends any packets."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._refresh, timedelta(seconds=10)
+        ))
+
+    @callback
+    def _refresh(self, _now: datetime) -> None:
+        self.async_write_ha_state()
+
+
+class LiveCompanionDiagnostic(CompanionDiagnostic):
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.client.add_listener(self.async_write_ha_state))
+
+
+class StartPolicy(LiveCompanionDiagnostic):
+    _attr_translation_key = "start_policy"
+
+    def __init__(self, client):
+        super().__init__(client, "start_policy", DEVICE_DIAGNOSTICS)
+
+    @property
+    def native_value(self):
+        state = self.client.state
+        stamp = state.policy_received_at
+        if stamp and 0 <= (datetime.now(timezone.utc) - stamp).total_seconds() < 90:
+            return state.start_policy
+        return None
+
+    @property
+    def extra_state_attributes(self):
+        return {"last_reply": self.client.state.policy_received_at}
+
+
+class OfflineOutput(LiveCompanionDiagnostic):
+    _attr_translation_key = "offline_output"
+
+    def __init__(self, client):
+        super().__init__(client, "offline_output", DEVICE_DIAGNOSTICS)
+
+    @property
+    def available(self):
+        return self.client.offline_confirmed()
+
+    @property
+    def native_value(self):
+        sample = self.client.offline_sample()
+        return sample["output_state"] if sample else None
+
+    @property
+    def extra_state_attributes(self):
+        sample = self.client.offline_sample()
+        if not sample:
+            return {}
+        return {
+            "measured_at": sample["received_at"],
+            "power_w": sample["power"],
+            "l1_current_a": sample["l1_current"],
+            "plug_state": sample["plug_state"],
+            "protocol_state": sample["protocol_state"],
+        }
+
+
+class ChargerMode(LiveCompanionDiagnostic):
+    _attr_translation_key = "charger_mode"
+
+    def __init__(self, client):
+        super().__init__(client, "charger_mode", DEVICE_DIAGNOSTICS)
+
+    @property
+    def native_value(self):
+        received = self.client.state.mode_received_at
+        if received and 0 <= (datetime.now(timezone.utc) - received).total_seconds() < 90:
+            return self.client.state.charger_mode
+        return None
+
+    @property
+    def extra_state_attributes(self):
+        state = self.client.state
+        attrs = {"last_reply": state.mode_received_at}
+        if self.native_value == "offline" and state.offline_schedule:
+            attrs["schedule_read_at"] = state.schedule_last_received
+            attrs["weekly_schedule"] = dict(state.offline_schedule)
+        return attrs
+
+
+class OcppReports(CompanionDiagnostic):
+    """Track HA sensor reports independently of BLE, including repeated values."""
+
+    _attr_translation_key = "ocpp_reports"
+
+    def __init__(self, client, source, timeout_seconds=DEFAULT_PONG_TIMEOUT):
+        super().__init__(client, "ocpp_reports", DEVICE_DIAGNOSTICS)
+        self._source = source
+        self._timeout_ms = timeout_seconds * 1000
+        self._started = datetime.now(timezone.utc)
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        if not self._source:
+            return "unconfigured"
+        state = self.hass.states.get(self._source)
+        if state is None:
+            return "missing"
+        if state.state in ("unknown", "unavailable"):
+            return "no_data"
+        try:
+            latency = float(state.state)
+        except (TypeError, ValueError):
+            return "invalid"
+        unit = state.attributes.get("unit_of_measurement")
+        if unit == "s":
+            latency *= 1000
+        elif unit != "ms":
+            return "invalid"
+        if not math.isfinite(latency) or latency < 0:
+            return "invalid"
+        now = datetime.now(timezone.utc)
+        if state.last_reported > now:
+            return "invalid"
+        if (now - state.last_reported).total_seconds() >= 90:
+            return "stale"
+        if state.last_reported < self._started:
+            return "waiting"
+        # OCPP can publish the timeout duration as a fresh latency sample.
+        if latency >= self._timeout_ms:
+            return "timeout"
+        return "recent"
 
 
 class OcularSensor(OcularEntity, SensorEntity):
@@ -164,6 +321,8 @@ class OcularSensor(OcularEntity, SensorEntity):
             return {
                 "occurred_at": None if occurred is None else occurred.isoformat(),
             }
+        if self.entity_description.state_attr == "last_clock_sync":
+            return {"source": state.last_clock_sync_source, "status": state.clock_sync_status}
         if self.entity_description.state_attr == "charger_clock_difference":
             checked = self.client.state.last_clock_check
             return {

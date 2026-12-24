@@ -20,9 +20,10 @@ async def async_get_config_entry_diagnostics(
 
     state = client.state
     last_packet = state.last_operational_packet_received
-    return {
+    result = {
         "loaded": True,
         "transport": "bluetooth",
+        "ocpp_companion": client.companion,
         "connection": {
             "connected": state.connected,
             "authenticated": state.authenticated,
@@ -32,7 +33,7 @@ async def async_get_config_entry_diagnostics(
             "last_operational_packet": last_packet.isoformat() if last_packet else None,
             "packet_counts": dict(state.packet_command_counts),
         },
-        "charging": {
+        "charging": {"source": "Use OCPP for live values"} if client.companion else {
             "reported_current_limit_a": state.configured_current,
             "current_limit_readback_received": state.last_current_readback is not None,
             "raw_protocol_state": state.raw_protocol_state,
@@ -47,3 +48,13 @@ async def async_get_config_entry_diagnostics(
         },
         "clock": {"difference_seconds": state.charger_clock_difference},
     }
+    if client.companion:
+        stamp = state.mode_received_at
+        result["companion"] = {
+            "last_reported_mode": state.charger_mode,
+            "mode_received_at": stamp.isoformat() if stamp else None,
+            "offline_schedule_cached": state.offline_schedule is not None,
+            "offline_sample_fresh": client.offline_sample() is not None,
+        }
+        result["schedule"] = {"writes_enabled": False}
+    return result

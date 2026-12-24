@@ -39,7 +39,18 @@ CMD_SET_GET_OUTPUT_CURRENT = 0x8107
 CMD_SET_GET_REPEATED_SCHEDULE = 0x810E
 CMD_SET_TIME = 0x8207
 
+CMD_START_POLICY = 0x810D
+CMD_POLICY_RESPONSE = 0x010D
+POLICY_QUERY = b"\x02\x00"
+START_POLICIES = {0: "App and button", 1: "App only", 2: "Automatic"}
+CMD_MODE_RESPONSE = 0x020C
+CMD_MODE = 0x820C
+MODE_WRITES = {"offline": b"\xfd\x55", "online": b"\xfd\xaa"}
+MODE_QUERY = b"\xed\x00"
+
 COMMAND_NAMES = {
+    CMD_POLICY_RESPONSE: "Start policy response",
+    CMD_MODE_RESPONSE: "Charger mode response",
     CMD_LOGIN_BEACON: "Login beacon",
     CMD_LOGIN_RESPONSE: "Login response",
     CMD_HEARTBEAT: "Heartbeat",

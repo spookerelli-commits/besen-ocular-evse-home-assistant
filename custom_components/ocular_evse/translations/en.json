@@ -5,7 +5,14 @@
       "user": {
         "title": "Connect to BESEN / Ocular EVSE",
         "description": "Enter the six-character PIN used by EVSEMaster. The PIN remains in Home Assistant.",
-        "data": {"address": "Bluetooth address", "pin": "EVSEMaster PIN", "user_id": "Charging record user ID"}
+        "data": {
+          "ocpp_companion": "OCPP companion (clock sync on Offline transition, no Bluetooth start)",
+          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_pong": "OCPP latency pong sensor (optional)",
+          "address": "Bluetooth address",
+          "pin": "EVSEMaster PIN",
+          "user_id": "Charging record user ID"
+        }
       }
     },
     "error": {
@@ -13,6 +20,19 @@
       "invalid_address": "Enter a Bluetooth address as six pairs separated by colons"
     },
     "abort": {"already_configured": "This charger is already configured"}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OCPP companion",
+        "description": "Enable to leave charging to OCPP. Choose this charger's Latency Pong sensor for link monitoring. Clearing the checkbox restores standalone Bluetooth controls and automatic clock sync on reload.",
+        "data": {
+          "ocpp_companion": "OCPP companion",
+          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_pong": "OCPP latency pong sensor (optional)"
+        }
+      }
+    }
   },
   "exceptions": {
     "current_readback_pending": {
@@ -29,6 +49,10 @@
       "plug_connected": {"name": "Vehicle plugged in"}
     },
     "button": {
+      "sync_offline_clock": {"name": "Synchronize Offline clock"},
+      "stop_offline": {"name": "Stop Offline charging"},
+      "set_mode_offline": {"name": "Set Offline and read schedule"},
+      "set_mode_online": {"name": "Set Online"},
       "apply_schedule": {"name": "Apply daily schedule"},
       "discard_schedule": {"name": "Discard schedule changes"},
       "refresh_schedule": {"name": "Refresh schedule from charger"},
@@ -41,7 +65,9 @@
       "once_duration_minutes": {"name": "Once-off maximum duration"},
       "once_energy_kwh": {"name": "Once-off energy limit"}
     },
-    "event": {"charging_session": {"name": "Charging session history"}},
+    "event": {
+      "charging_session": {"name": "Charging session history"}
+    },
     "switch": {
       "charging": {"name": "Charging"},
       "repeated_schedule": {"name": "Repeated schedule"},
@@ -65,16 +91,28 @@
       "schedule_day_6_start": {"name": "Sunday start"}, "schedule_day_6_stop": {"name": "Sunday stop"}
     },
     "sensor": {
-      "status": {"name": "Status"}, "plug_state": {"name": "Plug state"},
-      "output_state": {"name": "Output state"}, "protocol_state": {"name": "Protocol state"},
+      "start_policy": {"name": "Charger start policy"},
+      "offline_output": {"name": "Offline charging status"},
+      "charger_mode": {"name": "Charger mode over Bluetooth"},
+      "ocpp_reports": {"name": "OCPP pong reports"},
+      "status": {"name": "Status"},
+      "plug_state": {"name": "Plug state"},
+      "output_state": {"name": "Output state"},
+      "protocol_state": {"name": "Protocol state"},
       "raw_plug_state": {"name": "Raw plug state"},
       "raw_output_state": {"name": "Raw output state"},
       "raw_protocol_state": {"name": "Raw protocol state"},
-      "power": {"name": "Power"}, "total_energy": {"name": "Total energy"},
-      "session_energy": {"name": "Session energy"}, "active_session_id": {"name": "Active charging session ID"}, "session_duration": {"name": "Session duration"},
-      "session_max_current": {"name": "Session maximum current"}, "voltage": {"name": "Voltage"},
-      "current": {"name": "Charge current"}, "temperature": {"name": "Charger temperature"},
-      "errors": {"name": "Errors"}, "last_command_result": {"name": "Last command result"},
+      "power": {"name": "Power"},
+      "total_energy": {"name": "Total energy"},
+      "session_energy": {"name": "Session energy"},
+      "active_session_id": {"name": "Active charging session ID"},
+      "session_duration": {"name": "Session duration"},
+      "session_max_current": {"name": "Session maximum current"},
+      "voltage": {"name": "Voltage"},
+      "current": {"name": "Charge current"},
+      "temperature": {"name": "Charger temperature"},
+      "errors": {"name": "Errors"},
+      "last_command_result": {"name": "Last command result"},
       "rssi": {"name": "Bluetooth signal at connection"},
       "advertisement_rssi": {"name": "Bluetooth advertisement signal"},
       "last_packet_received": {"name": "Last packet received"},
@@ -91,8 +129,8 @@
       "last_disconnect_reason": {"name": "Last disconnect reason"},
       "last_connection_error": {"name": "Last connection error"},
       "schedule_last_received": {"name": "Schedule last received"},
-      "schedule_last_verified": {"name": "Schedule last verified"},
-      "last_charging_record": {"name": "Last charging session"}
+      "schedule_last_verified": {"name": "Schedule last verified"}
+      ,"last_charging_record": {"name": "Last charging session"}
     }
   }
 }

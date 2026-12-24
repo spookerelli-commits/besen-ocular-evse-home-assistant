@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.4.1** (live hardware validation pending).
+- Current source: **v0.5.4** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,54 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.5.4 - 2026-12-24
+
+- Bundle the opt-in companion changes from development builds v0.5.0 to
+  v0.5.3. Existing standalone entries retain their charging controls.
+- Flag OCPP latency at or above the configured ping timeout. Validate units
+  and distinguish stale readings from a fresh timeout.
+- On an unexpected single-byte mode acknowledgement, read back the mode
+  once and report uncertainty without retrying the write or syncing time.
+- Include cached mode, reply time and Offline data availability in diagnostics
+  without exporting schedules or sensor IDs. Add a companion dashboard guide.
+- Earlier builds confirmed unplugged mode changes, schedule readback and
+  OCPP recovery on one BS20. See the README for outstanding hardware checks.
+
+### v0.5.3 - 2026-12-24
+
+- Queue a single local clock sync after a confirmed companion transition to
+  Offline. Recheck Offline mode and idle output before setting the clock.
+- Add an opt-in manual Offline clock button and restore the source and time
+  of the last acknowledged sync across restarts.
+- Allow 1 W idle power during Offline stop verification while requiring idle
+  output and zero reported phase currents. Live confirmation is pending.
+
+### v0.5.2 - 2026-12-24
+
+- Added companion start-policy readback and fresh Offline AC output status.
+- Added a disabled-by-default Offline Stop button with mode and output
+  checks, a single stop request and separate AC verification.
+- Wait for outstanding mode and AC polls before a manual exchange. Added
+  tests for delayed replies, disconnects, stale readings and stop failures.
+- Live verification of the new functions is pending.
+
+### v0.5.1 - 2026-12-24
+
+- Added disabled-by-default manual Offline and Online companion buttons.
+  Each change requires an acknowledgement and a separate mode query.
+- Read the seven-day schedule on confirmed Offline and expose a timestamped
+  snapshot. No automatic failover, schedule writes or charge commands.
+- Added synthetic mode transition and failure tests. Hardware validation pending.
+
+### v0.5.0 - 2026-12-24
+
+- Added an optional OCPP companion profile with separate Bluetooth mode
+  readback and Home Assistant OCPP latency report freshness diagnostics.
+- Restricted companion Bluetooth traffic to login, acknowledgements and
+  mode queries. Charging and clock controls remain available in standalone.
+- Added synthetic regression tests and an idle Ethernet outage test procedure.
+  Live validation is pending. Automatic fallback is outside this version.
 
 ### v0.4.1 - 2026-12-05
 

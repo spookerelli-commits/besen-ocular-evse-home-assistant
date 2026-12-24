@@ -38,7 +38,7 @@ def callback(func):
     return func
 
 
-def load_integration(include_time=False, include_setup=False, include_number=False):
+def load_integration(include_time=False, include_setup=False, include_number=False, include_button=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -56,6 +56,7 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
            establish_connection=AsyncMock())
     module("homeassistant")
     module("homeassistant.components", bluetooth=Mock())
+    module("homeassistant.components.button", ButtonEntity=type("ButtonEntity", (Entity,), {}))
     module("homeassistant.components.time", TimeEntity=type("TimeEntity", (Entity,), {}))
     module("homeassistant.components.number", NumberEntity=type("NumberEntity", (Entity,), {}),
            NumberDeviceClass=SimpleNamespace(CURRENT="current"),
@@ -83,10 +84,10 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
             self.translation_key = translation_key
             self.translation_placeholders = translation_placeholders
 
-    module("homeassistant.exceptions", ServiceValidationError=ServiceValidationError)
+    module("homeassistant.exceptions", HomeAssistantError=RuntimeError, ServiceValidationError=ServiceValidationError)
     module("homeassistant.helpers")
     module("homeassistant.helpers.entity", Entity=Entity,
-           EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))
+           EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic", CONFIG="config"))
     module("homeassistant.helpers.device_registry", DeviceInfo=dict, async_get=Mock())
     module("homeassistant.helpers.event", async_track_time_change=Mock(),
            async_track_time_interval=Mock())
@@ -98,6 +99,8 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
         protocol = importlib.import_module("energy_test_integration.protocol")
         time_entities = importlib.import_module("energy_test_integration.time") if include_time else None
         number_entities = importlib.import_module("energy_test_integration.number") if include_number else None
+        if include_button:
+            button = importlib.import_module("energy_test_integration.button")
         if include_setup:
             spec = importlib.util.spec_from_file_location(
                 "energy_test_integration.setup", Path(package.__path__[0]) / "__init__.py")
@@ -109,6 +112,8 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
     for name in tuple(sys.modules):
         if name.startswith("energy_test_integration."):
             del sys.modules[name]
+    if include_button:
+        return button
     if include_setup:
         return client, sensor, protocol, setup
     if include_time:

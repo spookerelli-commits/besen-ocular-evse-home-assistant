@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from bleak.exc import BleakError
 from homeassistant.components.button import ButtonEntity
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity import EntityCategory
 
 from .const import DEVICE_ONCE_OFF, DEVICE_REPEATED
 from .entity import OcularEntity
@@ -22,6 +25,12 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    if client.companion:
+        async_add_entities([
+            CompanionModeButton(client, "offline"), CompanionModeButton(client, "online"),
+            OfflineStopButton(client), OfflineClockButton(client),
+        ])
+        return
     async_add_entities((
         OcularActionButton(client, "apply_schedule", client.apply_schedule_draft, DEVICE_REPEATED),
         OcularActionButton(client, "discard_schedule", client.discard_schedule_draft, DEVICE_REPEATED),
@@ -29,6 +38,64 @@ async def async_setup_entry(
         OcularActionButton(client, "start_once_off", client.start_once_off_charging, DEVICE_ONCE_OFF),
         OcularActionButton(client, "synchronize_time", client.synchronize_time),
     ))
+
+
+class CompanionModeButton(OcularEntity, ButtonEntity):
+    """Opt-in controls for supervised mode changes."""
+
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, client, target: str) -> None:
+        self._target = target
+        self._attr_translation_key = f"set_mode_{target}"
+        super().__init__(client, self._attr_translation_key)
+
+    async def async_press(self) -> None:
+        try:
+            await self.client.set_companion_mode(self._target)
+        except BleakError as err:
+            raise HomeAssistantError(str(err)) from err
+
+
+class OfflineClockButton(OcularEntity, ButtonEntity):
+    _attr_translation_key = "sync_offline_clock"
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, client) -> None:
+        super().__init__(client, "sync_offline_clock")
+
+    @property
+    def available(self) -> bool:
+        return self.client.offline_idle()
+
+    async def async_press(self) -> None:
+        try:
+            await self.client.sync_offline_clock()
+        except (BleakError, TimeoutError) as err:
+            raise HomeAssistantError(str(err)) from err
+
+
+class OfflineStopButton(OcularEntity, ButtonEntity):
+    """Only a deliberate button press can issue a companion stop."""
+
+    _attr_translation_key = "stop_offline"
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, client) -> None:
+        super().__init__(client, "stop_offline")
+
+    @property
+    def available(self) -> bool:
+        return self.client.offline_charging()
+
+    async def async_press(self) -> None:
+        try:
+            await self.client.stop_offline()
+        except (BleakError, TimeoutError) as err:
+            raise HomeAssistantError(f"Check the charger. {err}") from err
 
 
 class OcularActionButton(OcularEntity, ButtonEntity):

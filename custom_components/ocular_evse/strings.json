@@ -6,6 +6,9 @@
         "title": "Connect to BESEN / Ocular EVSE",
         "description": "Enter the six-character PIN used by EVSEMaster. The PIN remains in Home Assistant.",
         "data": {
+          "ocpp_companion": "OCPP companion (clock sync on Offline transition, no Bluetooth start)",
+          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_pong": "OCPP latency pong sensor (optional)",
           "address": "Bluetooth address",
           "pin": "EVSEMaster PIN",
           "user_id": "Charging record user ID"
@@ -17,6 +20,19 @@
       "invalid_address": "Enter a Bluetooth address as six pairs separated by colons"
     },
     "abort": {"already_configured": "This charger is already configured"}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OCPP companion",
+        "description": "Enable to leave charging to OCPP. Choose this charger's Latency Pong sensor for link monitoring. Clearing the checkbox restores standalone Bluetooth controls and automatic clock sync on reload.",
+        "data": {
+          "ocpp_companion": "OCPP companion",
+          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_pong": "OCPP latency pong sensor (optional)"
+        }
+      }
+    }
   },
   "exceptions": {
     "current_readback_pending": {
@@ -33,6 +49,10 @@
       "plug_connected": {"name": "Vehicle plugged in"}
     },
     "button": {
+      "sync_offline_clock": {"name": "Synchronize Offline clock"},
+      "stop_offline": {"name": "Stop Offline charging"},
+      "set_mode_offline": {"name": "Set Offline and read schedule"},
+      "set_mode_online": {"name": "Set Online"},
       "apply_schedule": {"name": "Apply daily schedule"},
       "discard_schedule": {"name": "Discard schedule changes"},
       "refresh_schedule": {"name": "Refresh schedule from charger"},
@@ -71,6 +91,10 @@
       "schedule_day_6_start": {"name": "Sunday start"}, "schedule_day_6_stop": {"name": "Sunday stop"}
     },
     "sensor": {
+      "start_policy": {"name": "Charger start policy"},
+      "offline_output": {"name": "Offline charging status"},
+      "charger_mode": {"name": "Charger mode over Bluetooth"},
+      "ocpp_reports": {"name": "OCPP pong reports"},
       "status": {"name": "Status"},
       "plug_state": {"name": "Plug state"},
       "output_state": {"name": "Output state"},

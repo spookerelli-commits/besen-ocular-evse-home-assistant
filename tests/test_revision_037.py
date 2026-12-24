@@ -18,7 +18,7 @@ class DeviceLinkTests(unittest.IsolatedAsyncioTestCase):
 
     async def check_setup(self, existing):
         hass = Mock(data={})
-        entry = SimpleNamespace(entry_id="test-entry", data={
+        entry = SimpleNamespace(entry_id="test-entry", options={}, data={
             "address": "00:00:00:00:00:00", "pin": "000000"})
         client = CLIENT.OcularEvseClient(hass, entry.data["address"], "000000", "Test")
         client.load_charging_records = AsyncMock()

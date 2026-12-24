@@ -5,12 +5,160 @@ the Australian Ocular LTE Plus. It uses Home Assistant's Bluetooth layer and
 works through a local adapter or ESPHome Bluetooth proxy without MQTT or proxy
 firmware changes.
 
+## Choose a charging profile
+
+| Profile | Who controls charging? | What this integration provides |
+| --- | --- | --- |
+| Standalone (default) | Home Assistant over Bluetooth | Charging controls, current limit, schedules, clock maintenance and telemetry |
+| OCPP companion (experimental) | Your separate OCPP integration | Bluetooth diagnostics, supervised mode changes, Offline schedule inspection, clock sync and manual Offline Stop |
+
+Upgrading preserves the existing standalone profile. If you use Bluetooth
+alone, skip to [Installation](#installation).
+
+## Experimental OCPP companion
+
+First configure your charger and OCPP server separately. Confirm that the
+charger communicates with the server. The companion does not provision an
+OCPP URL or charger ID. Selecting the profile only changes Home Assistant's
+Bluetooth behaviour. It does not put the charger Online.
+
+Before switching profiles, unplug the vehicle and review any automations
+that use standalone entities. Those controls will be unavailable in companion
+mode.
+
+1. For a new entry select **OCPP companion** during setup. For an existing
+   entry open **Settings → Devices & services → BESEN / Ocular EVSE → Configure**.
+   Choose the same charger's **Latency Pong** sensor from the OCPP integration
+   and enable **OCPP companion**. Save to reload. Verify the profile in
+   downloaded diagnostics before testing.
+2. If an old entry is disabled, keep it disabled until you can select the
+   profile or isolate its Bluetooth path during setup. Enabling an unconfigured
+   entry with Bluetooth access can send the standalone clock update.
+3. In **Diagnostics**, compare **OCPP pong reports**, **Bluetooth connected**
+   and **Charger mode over Bluetooth**. The standalone dashboard and charging
+   entities are for standalone use. Returning to standalone restores controls
+   and clock maintenance. Review automations before switching profiles.
+
+The companion sends Bluetooth login and protocol acknowledgements and reads
+the configured mode after authentication and roughly every minute. A valid
+reply gives `online` or `offline`. It expires after 90 seconds. Online can
+remain selected throughout an Ethernet outage. Use OCPP for charging status,
+current, power and session data. Bluetooth may show idle during charging.
+The companion never changes mode automatically. It sends no start,
+schedule-write or OCPP commands.
+
+### Offline clock
+
+When **Set Offline and read schedule** changes the charger from Online to
+Offline, the companion queues one clock sync using Home Assistant local time.
+It waits for fresh idle output, then checks mode and AC again. Changing mode
+or losing the connection cancels a pending sync. Startup, reconnection and
+reading an already Offline schedule do not trigger a clock write.
+
+For an already Offline charger, enable **Synchronize Offline clock** in
+the device's disabled entities. It is available only with fresh idle readings.
+Check **Last clock synchronization** in Diagnostics for the latest acknowledged
+time, source and status. Older entries may have no recorded source. An
+acknowledgement cannot verify the display or the charger's timezone handling.
+Compare the display with local time before relying on a schedule. Correcting
+the clock may move the charger into a scheduled window.
+
+### Offline diagnostics and manual Stop
+
+- **Charger start policy** reads the stored setting about once per minute
+  and expires after 90 seconds. App and button, App only and Automatic
+  describe the configured policy. They do not identify who started a session.
+- **Offline charging status** shows the output state from Bluetooth AC
+  reports. Its attributes include measurement time, watts, L1 amps, plug and
+  protocol state. The companion requests AC readings about every 15 seconds
+  while Offline and accepts live AC notifications. Readings expire after
+  45 seconds. The sensor becomes unavailable without confirmed Offline mode.
+- **Stop Offline charging** is a separate, disabled-by-default button.
+  Under **Settings → Devices & services → Entities**, include disabled
+  entities, find the button on the charger and enable it for supervised use.
+  It is available only with a fresh Offline charging sample. Pressing it
+  rechecks mode and output before sending a single stop request using the
+  configured user ID. The 30-second control cooldown applies. The button
+  cannot start a session or change modes.
+
+After a stop response, the integration requests up to three AC readings
+and requires idle output, zero current on every reported phase and 0–1 W
+of power. This allows for the observed 1 W idle reading. A timeout,
+disconnect or error leaves the outcome uncertain. Check the car and charger
+directly before retrying. A device may refuse a stop from a different user.
+This experimental button is not an emergency stop. Stored schedules alone
+do not guarantee that plugging in outside the scheduled window prevents
+charging.
+
+### Supervised mode changes
+
+Both mode buttons are disabled by default. Find them on the main device under
+**Settings → Devices & services → Entities** by including disabled entities.
+Enable only for supervised use. A mode change may activate stored charging
+behaviour or interrupt a session. Check the physical charger and ensure no
+transaction is active. Unplug the vehicle first. On one BS20 the mode change
+failed with the vehicle connected and succeeded after unplugging. The reason
+for the failed request is unknown. Avoid automating these buttons.
+
+- **Set Offline and read schedule** reads the current mode, requests Offline
+  only if needed, then checks the reply and queries the mode again after a
+  write. Once Offline is confirmed, it requests all seven stored weekdays.
+  Inspect the **Charger mode over Bluetooth** attributes for weekly_schedule
+  and schedule_read_at. Times use the charger clock. Pressing while already
+  Offline refreshes the snapshot without rewriting the mode.
+- **Set Online** follows the same mode checks. Confirm OCPP communication
+  separately after reconnecting the network.
+
+A missing acknowledgement or readback leaves the outcome uncertain. Check
+the device before retrying. A failed schedule read can leave the charger
+Offline. No automatic rollback occurs. A schedule read does not establish
+that the charger will execute it.
+
+### Interpreting OCPP pong reports
+
+Select the charger's **Latency Pong** entity and match **OCPP WebSocket
+ping timeout** to your OCPP settings (default 20 seconds). This setting
+only affects the monitor. Leave the sensor blank for Bluetooth-only checks.
+
+| State | What to check |
+| --- | --- |
+| `recent` | HA received a value below the threshold in the last 90 seconds since setup. A republished value can still be cached. |
+| `timeout` | Latency reached or exceeded the threshold. With a 20-second timeout, even a fresh 20,000 ms sample signals a possible outage. |
+| `stale` / `waiting` | The last report is at least 90 seconds old or predates setup. |
+| `no_data` / `missing` | The entity is unknown or unavailable, or HA cannot find it. |
+| `invalid` / `unconfigured` | Choose a non-negative latency sensor in ms or s. Check the timestamp and selection. |
+
+The monitor checks HA every 10 seconds, even without Bluetooth. Compare
+it with the OCPP connection events and transaction status before acting.
+See the [companion dashboard guide](docs/DASHBOARD.md#ocpp-companion).
+
+**First Ethernet test** — Keep the vehicle disconnected and confirm no open
+transaction. Establish a baseline for two minutes with recent reports and
+fresh mode replies. Disconnect only the charger's Ethernet cable, record the
+time and watch for at least two minutes. Reconnect it and compare recovery
+with OCPP disconnect/reconnect events and Bluetooth reply times. If reports
+remain recent during a confirmed outage, the selected sensor is unsuitable
+for outage detection. Leave the configured mode unchanged throughout.
+
 > [!WARNING]
 > This reverse-engineered integration is experimental. It has been exercised
 > on one single-phase Ocular LTE Plus / BESEN BS20, originally with firmware
 > `405.3251.0Q03196`. v0.3.7 connection, telemetry and schedule tests used
 > firmware `405.3251.0Q03199`. Supervise the first use of every charging control and
 > schedule. It is not affiliated with BESEN, Ocular or EVSEMaster.
+
+### Hardware verification
+
+On one Ocular LTE Plus running firmware `405.3251.0Q03199`, earlier
+companion builds demonstrated mode changes with the vehicle unplugged,
+seven-day schedule readback, a manual clock acknowledgement and OCPP
+reconnection. The charger stayed configured Online during Ethernet loss.
+Check the display clock before plugging in. A stored schedule can allow
+immediate charging if the clock is wrong.
+
+The new timeout classification and unexpected reply handling have local
+test coverage. Automatic Offline clock adjustment and stopping an active
+Offline session still require supervised hardware verification.
 
 ## Origin and attribution
 
@@ -149,7 +297,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.4.1**. It restores the 6 A minimum for current requests
+Current source is **v0.5.4**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

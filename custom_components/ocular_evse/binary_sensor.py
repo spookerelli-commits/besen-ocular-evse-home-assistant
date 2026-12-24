@@ -23,6 +23,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    if client.companion:
+        async_add_entities([OcularBluetoothConnected(client)])
+        return
     async_add_entities((
         OcularProblem(client), OcularBluetoothConnected(client), OcularPlugConnected(client)
     ))

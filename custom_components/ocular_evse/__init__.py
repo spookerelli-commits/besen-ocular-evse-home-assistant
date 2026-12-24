@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from .client import OcularEvseClient
-from .const import CONF_PIN, CONF_USER_ID, DEFAULT_USER_ID, DOMAIN, PLATFORMS
+from .const import COMPANION_PLATFORMS, CONF_COMPANION, CONF_PIN, CONF_USER_ID, DEFAULT_USER_ID, DOMAIN, PLATFORMS
 
 
 type OcularConfigEntry = ConfigEntry[OcularEvseClient]
@@ -15,6 +15,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bo
     client = OcularEvseClient(
         hass, entry.data["address"], entry.data[CONF_PIN], entry.data.get(CONF_USER_ID, DEFAULT_USER_ID)
     )
+    client.companion = entry.options.get(CONF_COMPANION, False)
     entry.runtime_data = client
     await client.load_charging_records()
     # Register/reuse the main device before concurrently loading child platforms.
@@ -28,13 +29,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bo
         name="BESEN / Ocular EVSE",
     )
     client.main_device_id = main_device.id
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(
+        entry, COMPANION_PLATFORMS if client.companion else PLATFORMS
+    )
     await client.start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bool:
-    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+    if not await hass.config_entries.async_unload_platforms(
+        entry, COMPANION_PLATFORMS if entry.runtime_data.companion else PLATFORMS
+    ):
         return False
     await entry.runtime_data.stop()
     return True

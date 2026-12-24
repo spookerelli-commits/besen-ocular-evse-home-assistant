@@ -37,7 +37,7 @@ from .protocol import (
     CMD_CHARGE_START, CMD_CHARGE_START_RESPONSE,
     CMD_CHARGE_STATUS, CMD_CHARGE_STATUS_ALTERNATE, CMD_CHARGE_STOP,
     CMD_CHARGE_STATUS_ACK, CMD_CHARGE_STOP_RESPONSE, CMD_HEARTBEAT,
-    CMD_HEARTBEAT_RESPONSE,
+    CMD_HEARTBEAT_RESPONSE, CMD_MODE, CMD_MODE_RESPONSE, MODE_QUERY, MODE_WRITES,
     CMD_MANUAL_CHARGING_RECORD, CMD_MANUAL_CHARGING_RECORD_ACK,
     CMD_SCHEDULED_CHARGING_RECORD, CMD_SCHEDULED_CHARGING_RECORD_ACK,
     CMD_LOGIN_BEACON, CMD_LOGIN_CONFIRM, CMD_LOGIN_REQUEST, CMD_LOGIN_RESPONSE,
@@ -50,11 +50,13 @@ from .protocol import (
     parse_charge_status, parse_charging_record, parse_repeated_schedule,
     repeated_schedule_payload, repeated_schedule_records_payload,
     CMD_SET_TIME, CMD_SET_TIME_RESPONSE, set_time_payload,
+    CMD_START_POLICY, CMD_POLICY_RESPONSE, POLICY_QUERY, START_POLICIES,
 )
 from .records import ordered_records, record_identity
 from .session import SessionHealth
 
 _LOGGER = logging.getLogger(__name__)
+MODE_REPLY_SECONDS = 10
 
 _SCHEDULE_DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -87,6 +89,12 @@ def _format_schedule_records(
 class ChargerState:
     connected: bool = False
     authenticated: bool = False
+    charger_mode: str | None = None
+    mode_received_at: datetime | None = None
+    start_policy: str | None = None
+    policy_received_at: datetime | None = None
+    offline_ac: dict[str, object] | None = None
+    offline_schedule: dict[str, str] | None = None
     rssi: int | None = None
     rssi_sampled_at: datetime | None = None
     last_ac_status_received: datetime | None = None
@@ -159,6 +167,7 @@ class ChargerState:
     clock_difference_basis: str = "Not yet observed"
     last_clock_check: datetime | None = None
     last_clock_sync: datetime | None = None
+    last_clock_sync_source: str | None = None
     clock_sync_status: str = "Not yet synchronized"
     clock_sync_reason: str = "None"
     last_charging_record: str = "None"
@@ -173,6 +182,16 @@ class OcularEvseClient:
     def __init__(self, hass: HomeAssistant, address: str, pin: str, user_id: str) -> None:
         self.hass = hass
         self.address = address
+        self.companion = False
+        self._next_mode_query = 0.0
+        self._next_policy_query = self._next_ac_query = 0.0
+        self._poll_pending: dict[int, float] = {}
+        self._poll_received = asyncio.Event()
+        self._mode_busy = False
+        self._mode_armed = False
+        self._mode_session = None
+        self._mode_waiting: str | None = None
+        self._mode_future: asyncio.Future | None = None
         self.main_device_id: str | None = None
         self.pin = pin
         self.user_id = user_id
@@ -207,6 +226,8 @@ class OcularEvseClient:
         self._start_response_result: tuple[int, int, int] | None = None
         self._time_response = asyncio.Event()
         self._time_response_success: bool | None = None
+        self._offline_clock_pending = False
+        self._offline_clock_payload: bytes | None = None
         self._clock_sync_lock = asyncio.Lock()
         self._clock_sync_task: asyncio.Task[None] | None = None
         self._clock_sync_pending = False
@@ -270,6 +291,8 @@ class OcularEvseClient:
         if isinstance(last_clock_sync, str):
             with suppress(ValueError):
                 self.state.last_clock_sync = datetime.fromisoformat(last_clock_sync)
+                self.state.last_clock_sync_source = diagnostics.get("last_clock_sync_source")
+                self.state.clock_sync_status = "Restored last acknowledgement"
 
     def _save_diagnostics(self) -> None:
         self._diagnostics_store.async_delay_save(
@@ -280,6 +303,7 @@ class OcularEvseClient:
                     self.state.last_reconnect.isoformat()
                     if self.state.last_reconnect else None
                 ),
+                "last_clock_sync_source": self.state.last_clock_sync_source,
                 "last_clock_sync": (
                     self.state.last_clock_sync.isoformat()
                     if self.state.last_clock_sync else None
@@ -375,7 +399,7 @@ class OcularEvseClient:
                 minute=0,
                 second=0,
             )
-        if self._remove_clock_listener is None:
+        if not self.companion and self._remove_clock_listener is None:
             self._remove_clock_listener = async_track_time_change(
                 self.hass,
                 self._handle_clock_maintenance,
@@ -386,6 +410,7 @@ class OcularEvseClient:
             self._runner = self.hass.async_create_background_task(self._run(), "ocular_evse_ble")
 
     async def stop(self) -> None:
+        self._invalidate_mode()
         if self._remove_clock_listener is not None:
             self._remove_clock_listener()
             self._remove_clock_listener = None
@@ -511,6 +536,8 @@ class OcularEvseClient:
                 time.monotonic(), self.state.authenticated
             ):
                 raise BleakError(reason)
+            if self.companion:
+                await self._poll_companion()
             try:
                 await asyncio.wait_for(disconnected.wait(), timeout=5)
             except TimeoutError:
@@ -549,6 +576,8 @@ class OcularEvseClient:
         now_monotonic = time.monotonic()
         now_utc = datetime.now(timezone.utc)
         self._session_health.packet_received(now_monotonic)
+        if self._poll_pending.pop(command, None) is not None:
+            self._poll_received.set()
         self.state.last_packet_received = now_utc
         self.state.last_packet_type = f"{command_name(command)} (0x{command:04X})"
         self.state.last_packet_command = command
@@ -604,6 +633,7 @@ class OcularEvseClient:
                     now_monotonic, recovering=recovering
                 )
                 if recovering:
+                    self._invalidate_mode()
                     self.state.reauthentication_count += 1
                     self._session_sync_done = False
                     self.state.last_command_result = (
@@ -628,7 +658,12 @@ class OcularEvseClient:
         elif command == CMD_HEARTBEAT:
             await self._send(CMD_HEARTBEAT_RESPONSE, b"\x01")
         elif command in (CMD_AC_STATUS, CMD_AC_STATUS_ALTERNATE):
-            for key, value in parse_ac_status(data).items():
+            ac = parse_ac_status(data)
+            if self.offline_confirmed():
+                self.state.offline_ac = {**ac, "received_at": now_utc}
+                if command == CMD_AC_STATUS_ALTERNATE:
+                    self._mode_reply("ac", self.state.offline_ac)
+            for key, value in ac.items():
                 if hasattr(self.state, key):
                     setattr(self.state, key, value)
                 else:
@@ -663,6 +698,23 @@ class OcularEvseClient:
             if command == CMD_CHARGE_STATUS:
                 await self._send(CMD_CHARGE_STATUS_ACK, b"\x00")
             return
+        elif command == CMD_POLICY_RESPONSE and self.companion and self.state.authenticated:
+            if len(data) == 4 and data[0] == 2:
+                self.state.start_policy = START_POLICIES.get(data[1])
+                self.state.policy_received_at = now_utc
+        elif command == CMD_MODE_RESPONSE and self.companion and self.state.authenticated:
+            # A write ACK or malformed response is never a mode reading.
+            mode = {b"\xaa": "online", b"\x55": "offline"}.get(bytes(data))
+            if mode:
+                if mode != self.state.charger_mode or (mode == "offline" and not self.offline_confirmed()):
+                    self._clear_companion_samples()
+                self.state.charger_mode = mode
+                self.state.mode_received_at = now_utc
+                if mode != "offline":
+                    self.state.offline_schedule = None
+                self._mode_reply("mode", mode)
+            elif len(data) == 1:
+                self._mode_reply("ack", data == b"\x01")
         elif command == CMD_OUTPUT_CURRENT_RESPONSE and len(data) >= 2:
             # Preserve low charger-reported limits so they cannot leave a stale
             # higher limit in state or pass the start guard.
@@ -683,6 +735,19 @@ class OcularEvseClient:
                 self.state.last_command_result = f"Ignored invalid repeated schedule response: {err}"
                 _LOGGER.warning("Ignored invalid repeated schedule response: %s", err)
                 self._notify()
+                return
+            if self.companion:
+                if schedule["action"] == 2 and self._mode_waiting == "schedule":
+                    days = {}
+                    for day, record in zip(_SCHEDULE_DAY_NAMES, schedule["records"], strict=True):
+                        start = record["start_minute"]
+                        end = (start + record["duration_minutes"]) % 1440
+                        days[day] = (
+                            f"{start // 60:02}:{start % 60:02}-{end // 60:02}:{end % 60:02}"
+                            if record["enabled"] else "disabled"
+                        )
+                    self.state.schedule_last_received = now_utc
+                    self._mode_reply("schedule", days)
                 return
             enabled_days = schedule["enabled_days"]
             self.state.schedule_enabled_days = enabled_days
@@ -796,8 +861,11 @@ class OcularEvseClient:
             self.state.last_command_result = f"Start response: result={data[2]}, error={data[3]}, current={data[4]} A"
             self._start_response.set()
         elif command == CMD_CHARGE_STOP_RESPONSE and len(data) >= 3:
+            if self.companion:
+                self._mode_reply("stop", True)
             self.state.last_command_result = f"Stop response: result={data[1]}, error={data[2]}"
         elif command == CMD_PASSWORD_ERROR:
+            self._invalidate_mode()
             self.state.authenticated = False
             self.state.last_command_result = "Charger rejected the configured Bluetooth PIN"
         elif command == CMD_SET_TIME_RESPONSE:
@@ -807,8 +875,220 @@ class OcularEvseClient:
                 if self._time_response_success
                 else "Charger rejected clock synchronization"
             )
+            if self.companion:
+                self._mode_reply("clock", data == b"\x01")
             self._time_response.set()
         self._notify()
+
+    def _mode_reply(self, kind: str, value: object) -> None:
+        if (self._mode_armed and self._mode_waiting == kind
+                and self._mode_future and not self._mode_future.done()):
+            self._mode_future.set_result(value)
+
+    def _clear_companion_samples(self) -> None:
+        if self._offline_clock_pending:
+            self.state.clock_sync_status = "Offline sync cancelled"
+            self._offline_clock_pending = False
+        self.state.offline_ac = None
+        self.state.start_policy = self.state.policy_received_at = None
+        self._next_policy_query = self._next_ac_query = 0.0
+
+    def _invalidate_mode(self) -> None:
+        self._poll_pending.clear()
+        self._poll_received.set()
+        self._clear_companion_samples()
+        self.state.charger_mode = self.state.mode_received_at = None
+        self.state.offline_schedule = None
+        self._mode_session = None
+        if self._mode_future and not self._mode_future.done():
+            self._mode_future.set_result(None)
+
+    async def _mode_exchange(self, kind: str, command: int, payload: bytes):
+        """Wait outside the receive worker. Only accept the expected reply type."""
+        # Periodic and manual reads share response IDs. Drain any previous
+        # poll before arming a manual exchange without blocking packet handling.
+        while self._poll_pending:
+            remaining = max(self._poll_pending.values()) - time.monotonic()
+            if remaining <= 0:
+                self._poll_pending.clear()
+                raise BleakError("Previous Bluetooth read timed out. Check the charger")
+            self._poll_received.clear()
+            try:
+                await asyncio.wait_for(self._poll_received.wait(), remaining)
+            except TimeoutError as err:
+                self._poll_pending.clear()
+                raise BleakError("Previous Bluetooth read timed out. Check the charger") from err
+        self._mode_waiting = kind
+        self._mode_future = asyncio.get_running_loop().create_future()
+        try:
+            await self._send(command, payload, manual=True)
+            reply = await asyncio.wait_for(self._mode_future, timeout=MODE_REPLY_SECONDS)
+            if reply is None or self._mode_session is not self._client:
+                raise BleakError(f"Lost Bluetooth session during {kind}")
+            return reply
+        except TimeoutError as err:
+            raise BleakError(f"No confirmation during {kind}. Check the charger before retrying") from err
+        finally:
+            self._mode_armed = False
+            self._mode_waiting = self._mode_future = None
+
+    def offline_confirmed(self) -> bool:
+        state = self.state
+        return bool(
+            self.companion and state.connected and state.authenticated
+            and state.charger_mode == "offline" and state.mode_received_at
+            and 0 <= (datetime.now(timezone.utc) - state.mode_received_at).total_seconds() < 90
+        )
+
+    def offline_sample(self) -> dict[str, object] | None:
+        """Only AC frames received during this confirmed Offline period count."""
+        sample = self.state.offline_ac
+        if self.offline_confirmed() and sample:
+            age = (datetime.now(timezone.utc) - sample["received_at"]).total_seconds()
+            if 0 <= age < 45:
+                return sample
+        return None
+
+    def offline_charging(self) -> bool:
+        sample = self.offline_sample()
+        return bool(sample and sample["raw_output_state"] == 1)
+
+    def offline_idle(self) -> bool:
+        """One watt was reported at rest. Still require zero current on every phase."""
+        sample = self.offline_sample()
+        return bool(
+            sample and sample["raw_output_state"] == 2 and 0 <= sample["power"] <= 1
+            and sample["l1_current"] == 0 and sample.get("l2_current", 0) == 0
+            and sample.get("l3_current", 0) == 0
+        )
+
+    async def sync_offline_clock(self, *, automatic: bool = False) -> None:
+        """Recheck mode and AC before a single local wall-clock write."""
+        if self._mode_busy or not self.offline_idle():
+            raise BleakError("Clock sync requires fresh Offline idle readings")
+        self._mode_busy = True
+        self._mode_session = self._client
+        self._offline_clock_pending = False
+        self.state.clock_sync_status = "Checking Offline mode and idle output"
+        try:
+            if await self._mode_exchange("mode", CMD_MODE, MODE_QUERY) != "offline":
+                raise BleakError("Clock sync blocked because the charger is Online")
+            await self._mode_exchange("ac", CMD_REQUEST_CHARGE_STATUS, b"")
+            if not self.offline_idle():
+                if automatic and self.offline_confirmed():
+                    self._offline_clock_pending = True
+                    self.state.clock_sync_status = "Deferred until idle"
+                    return
+                raise BleakError("Idle output no longer confirmed")
+            self._offline_clock_payload = set_time_payload(dt_util.now())
+            if not await self._mode_exchange("clock", CMD_SET_TIME, self._offline_clock_payload):
+                raise BleakError("Charger rejected clock synchronization")
+            if not self.offline_confirmed():
+                raise BleakError("Lost Offline mode during clock synchronization")
+            self.state.last_clock_sync = datetime.now(timezone.utc)
+            self.state.last_clock_sync_source = "Offline transition" if automatic else "Manual Offline"
+            self.state.clock_sync_status = "Acknowledged, display time unverified"
+            self._save_diagnostics()
+        except (BleakError, TimeoutError):
+            self.state.clock_sync_status = "Offline sync unconfirmed"
+            raise
+        finally:
+            self._offline_clock_payload = None
+            self._mode_session = None
+            self._mode_busy = False
+            self._notify()
+
+    async def _poll_companion(self) -> None:
+        if self._mode_busy or not self.state.authenticated:
+            return
+        now = time.monotonic()
+        if self._offline_clock_pending and self.offline_idle():
+            try:
+                await self.sync_offline_clock(automatic=True)
+            except (BleakError, TimeoutError) as err:
+                _LOGGER.warning("Offline clock synchronization failed: %s", err)
+        elif now >= self._next_mode_query:
+            await self._query_mode()
+        elif now >= self._next_policy_query and self.state.charger_mode:
+            self._next_policy_query = now + 60
+            await self._send(CMD_START_POLICY, POLICY_QUERY)
+        elif self.offline_confirmed() and now >= self._next_ac_query:
+            self._next_ac_query = now + 15
+            await self._send(CMD_REQUEST_CHARGE_STATUS)
+
+    async def stop_offline(self) -> None:
+        """One explicit stop. Never retry a write or infer success from an ACK."""
+        if self._mode_busy or not self.offline_charging():
+            raise BleakError("Fresh Offline charging status required and no pending operation")
+        self._mode_busy = True
+        self._mode_session = self._client
+        try:
+            if await self._mode_exchange("mode", CMD_MODE, MODE_QUERY) != "offline":
+                raise BleakError("Charger no longer reports Offline")
+            await self._mode_exchange("ac", CMD_REQUEST_CHARGE_STATUS, b"")
+            if not self.offline_charging():
+                raise BleakError("Charging no longer confirmed")
+            await self._mode_exchange("stop", CMD_CHARGE_STOP, charge_stop_payload(self.user_id))
+            for attempt in range(3):
+                if attempt:
+                    await asyncio.sleep(2)
+                await self._mode_exchange("ac", CMD_REQUEST_CHARGE_STATUS, b"")
+                if self.offline_idle():
+                    return
+            raise BleakError("Stop unconfirmed. Check the vehicle and charger")
+        finally:
+            self._mode_session = None
+            self._mode_busy = False
+            self._notify()
+
+    async def set_companion_mode(self, target: str) -> None:
+        """Explicit supervised request only. Never change mode on loss of OCPP."""
+        if target not in ("online", "offline") or not self.companion:
+            raise BleakError("Invalid companion mode request")
+        if self._mode_busy:
+            raise BleakError("A mode request is already in progress")
+        if not self.state.authenticated or not self.state.connected or not self._client:
+            raise BleakError("Charger is not authenticated")
+        self._mode_busy = True
+        self._mode_session = self._client
+        self.state.offline_schedule = None
+        try:
+            self._notify()
+            current = await self._mode_exchange("mode", CMD_MODE, MODE_QUERY)
+            if current != target:
+                self.state.charger_mode = self.state.mode_received_at = None
+                self._clear_companion_samples()
+                self._notify()
+                acknowledged = await self._mode_exchange("ack", CMD_MODE, MODE_WRITES[target])
+                actual = await self._mode_exchange("mode", CMD_MODE, MODE_QUERY)
+                if not acknowledged:
+                    raise BleakError(
+                        f"Mode change not acknowledged. Charger now reports {actual}. "
+                        "Check the charger and unplug the vehicle before retrying"
+                    )
+                if actual != target:
+                    raise BleakError(f"Charger reported {actual} after requesting {target}")
+            if target == "offline":
+                if current != target:
+                    self._offline_clock_pending = True
+                    self.state.clock_sync_status = "Waiting for Offline idle reading"
+                records = await self._mode_exchange(
+                    "schedule", CMD_SET_GET_REPEATED_SCHEDULE, repeated_schedule_payload()
+                )
+                if self.state.charger_mode != "offline":
+                    raise BleakError("Charger mode changed during schedule readback")
+                self.state.offline_schedule = records
+        finally:
+            self._mode_session = None
+            self._mode_busy = False
+            self._next_mode_query = time.monotonic() + 60
+            self._notify()
+
+    async def _query_mode(self) -> None:
+        if self._mode_busy:
+            return
+        self._next_mode_query = time.monotonic() + 60
+        await self._send(CMD_MODE, MODE_QUERY)
 
     async def _initial_sync(self) -> None:
         """Request initial state exactly once per BLE connection."""
@@ -816,6 +1096,9 @@ class OcularEvseClient:
             return
         self._session_sync_done = True
         try:
+            if self.companion:
+                await self._query_mode()
+                return
             await self._send(CMD_SET_GET_OUTPUT_CURRENT, output_current_payload())
             await self._send(CMD_REQUEST_CHARGE_STATUS)
             await self._send(CMD_SET_GET_REPEATED_SCHEDULE, repeated_schedule_payload())
@@ -824,11 +1107,58 @@ class OcularEvseClient:
             self._session_sync_done = False
             raise
 
-    async def _send(self, command: int, data: bytes = b"") -> None:
+    async def _send(self, command: int, data: bytes = b"", *, manual: bool = False) -> None:
+        # Enforce the profile at the single transport boundary, even for
+        # callers outside the entity platforms. Mode shares a read/write ID.
+        if manual:
+            if not self.companion or not self._mode_busy or not (
+                (self._mode_waiting == "mode" and command == CMD_MODE and data == MODE_QUERY)
+                or (self._mode_waiting == "ack" and command == CMD_MODE and data in MODE_WRITES.values())
+                or (self._mode_waiting == "ac" and command == CMD_REQUEST_CHARGE_STATUS and not data)
+                or (self._mode_waiting == "clock" and command == CMD_SET_TIME
+                    and self._offline_clock_payload is not None and data == self._offline_clock_payload)
+                or (self._mode_waiting == "stop" and command == CMD_CHARGE_STOP
+                    and data == charge_stop_payload(self.user_id))
+                or (self._mode_waiting == "schedule" and command == CMD_SET_GET_REPEATED_SCHEDULE
+                    and data == repeated_schedule_payload())
+            ):
+                raise BleakError("Manual command blocked")
+        elif self.companion and (command, data) not in (
+            (CMD_START_POLICY, POLICY_QUERY), (CMD_REQUEST_CHARGE_STATUS, b""),
+            (CMD_LOGIN_REQUEST, b""), (CMD_LOGIN_CONFIRM, b"\x01"),
+            (CMD_HEARTBEAT_RESPONSE, b"\x01"), (CMD_AC_STATUS_ACK, b"\x00"),
+            (CMD_CHARGE_STATUS_ACK, b"\x00"), (CMD_MODE, MODE_QUERY),
+        ) and not (
+            command in (CMD_MANUAL_CHARGING_RECORD_ACK, CMD_SCHEDULED_CHARGING_RECORD_ACK)
+            and len(data) == 18 and data[-1] == 1
+        ):
+            raise BleakError("Command blocked in OCPP companion mode")
         if self._client is None or not self._client.is_connected or self._serial is None:
             raise BleakError("Charger is not connected")
         packet = build_packet(self._serial, self.pin, command, data)
         async with self._write_lock:
+            if manual and (
+                self._mode_session is None or self._mode_session is not self._client
+                or not self.state.authenticated or not self.state.connected
+                or self._stop.is_set() or self._protocol_failed.is_set()
+            ):
+                raise BleakError("Bluetooth session changed before manual request")
+            if self.companion and not manual and command in (CMD_MODE, CMD_REQUEST_CHARGE_STATUS):
+                if self._mode_busy or (command == CMD_REQUEST_CHARGE_STATUS and not self.offline_confirmed()):
+                    return
+                self._poll_pending[command & 0x7FFF] = time.monotonic() + MODE_REPLY_SECONDS
+            if manual and command == CMD_REQUEST_CHARGE_STATUS and not self.offline_confirmed():
+                raise BleakError("Lost Offline mode during status request")
+            if self.companion and command == CMD_SET_TIME:
+                if not manual or not self.offline_idle():
+                    raise BleakError("Offline idle state changed before clock write")
+            if self.companion and command == CMD_CHARGE_STOP:
+                if not manual or not self.offline_charging():
+                    raise BleakError("Offline charging no longer confirmed")
+                self._check_control()
+            if manual:
+                # Ignore unrelated replies while queued behind a protocol ACK.
+                self._mode_armed = True
             _LOGGER.debug("TX command=0x%04X payload_length=%d", command, len(data))
             response = True
             try:
@@ -839,6 +1169,9 @@ class OcularEvseClient:
                             TX_CHARACTERISTIC_UUID, packet, response=True
                         )
                     except BleakError:
+                        if manual:
+                            # A failed transport acknowledgement may follow a successful write.
+                            raise
                         response = False
                         await self._client.write_gatt_char(
                             TX_CHARACTERISTIC_UUID, packet, response=False
@@ -1099,6 +1432,8 @@ class OcularEvseClient:
 
     def _request_clock_sync(self, reason: str) -> None:
         """Queue a clock sync without interrupting an active charge."""
+        if self.companion:
+            return
         if not self._clock_sync_pending:
             self._clock_sync_pending_reason = reason
         self._clock_sync_pending = True
@@ -1180,6 +1515,7 @@ class OcularEvseClient:
                 raise BleakError("Charger rejected clock synchronization")
             synced_at = datetime.now(timezone.utc)
             self.state.last_clock_sync = synced_at
+            self.state.last_clock_sync_source = reason
             self.state.last_clock_check = synced_at
             self.state.charger_clock_difference = 0
             self.state.clock_difference_basis = "Clock-setting acknowledgement; not an independent measurement"
@@ -1193,6 +1529,7 @@ class OcularEvseClient:
 
     async def _disconnect(self) -> None:
         self._session_sync_done = False
+        self._invalidate_mode()
         worker, self._packet_worker_task = self._packet_worker_task, None
         if worker:
             worker.cancel()

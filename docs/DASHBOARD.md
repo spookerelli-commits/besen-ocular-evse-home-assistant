@@ -6,9 +6,33 @@ JavaScript resource, helper, automation or configuration.yaml change. These are
 instructions for a user to apply later; development of this example does not
 change an existing Home Assistant installation.
 
-The example targets Home Assistant 2026.11+ and the unreleased local v0.3.5
-integration changes. Earlier versions lack the new Schedule last received entity
-and reading-context attributes. Remove those rows or wait for the new release.
+## OCPP companion
+
+For the experimental profile, create a separate view. In dashboard edit
+mode add a view called **Charger links**. Choose **Add card** and select
+**Entities**. Turn off the header toggle. Add these rows by entity name
+from the same charger's Diagnostics device.
+
+- Bluetooth connected
+- Charger mode over Bluetooth
+- OCPP pong reports
+- Charger start policy
+- Offline charging status
+- Last clock synchronization
+
+Add another Entities card using the separate OCPP integration's connector
+status, current, power and session energy. Use a built-in History graph
+card for the first three diagnostic rows over 24 hours. Compare changes
+in link status with the OCPP charging data. Offline charging status is
+expected to be unavailable while Online. Keep mode and Stop buttons off
+the monitoring dashboard.
+
+## Standalone dashboard
+
+The four-view example targets Home Assistant 2026.11+ and standalone
+Bluetooth operation from v0.3.5 onwards. Earlier versions lack the Schedule
+last received entity and reading-context attributes.
+
 All graph configuration was checked locally, but the full HA frontend and real
 charger have not been exercised with this example yet.
 

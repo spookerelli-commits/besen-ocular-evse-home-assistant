@@ -76,6 +76,18 @@ class Release040Tests(unittest.IsolatedAsyncioTestCase):
         result["connection"]["packet_counts"].clear()
         self.assertEqual(state.packet_command_counts, {"0x0107": 2})
         self.client._send.assert_not_awaited()
+        self.client.companion = True
+        state.charger_mode = "offline"
+        state.offline_schedule = {"private-day": "private-times"}
+        entry.options = {"ocpp_pong": "sensor.private-source"}
+        result = await module.async_get_config_entry_diagnostics(None, entry)
+        self.assertEqual(result["companion"]["last_reported_mode"], "offline")
+        self.assertTrue(result["companion"]["offline_schedule_cached"])
+        self.assertFalse(result["companion"]["offline_sample_fresh"])
+        self.assertFalse(result["schedule"]["writes_enabled"])
+        self.assertNotIn("private-", json.dumps(result))
+        self.assertNotIn("reported_current_limit_a", result["charging"])
+        self.client._send.assert_not_awaited()
         del entry.runtime_data
         self.assertEqual(
             await module.async_get_config_entry_diagnostics(None, entry),
@@ -117,6 +129,10 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
 
         config = modules["homeassistant.config_entries"]
         config.ConfigFlow = Flow
+        config.OptionsFlowWithReload = Flow
+        modules["homeassistant.core"] = SimpleNamespace(callback=lambda fn: fn)
+        modules["homeassistant.helpers.selector"] = SimpleNamespace(
+            EntitySelector=Mock(), EntitySelectorConfig=Mock())
         config.ConfigFlowResult = dict
         modules["homeassistant.components.bluetooth"].BluetoothServiceInfoBleak = Mock
         modules["homeassistant.const"].CONF_ADDRESS = "address"
@@ -126,6 +142,23 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, modules):
             spec.loader.exec_module(module)
         return module
+
+    async def test_companion_profile_stored_in_options_before_first_connection(self):
+        module = self.load_flow()
+        flow = module.OcularEvseConfigFlow()
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        flow.async_create_entry = Mock(side_effect=lambda **data: data)
+        profile = {"ocpp_companion": True, "ocpp_pong": "sensor.example",
+                   "ocpp_pong_timeout": 15}
+        result = await flow.async_step_user({
+            "address": "02:00:00:00:00:ab", "pin": "000000", **profile,
+        })
+        self.assertEqual(result["options"], profile)
+        self.assertTrue(profile.keys().isdisjoint(result["data"]))
+        options = flow.async_get_options_flow(None)
+        options.async_create_entry = flow.async_create_entry
+        self.assertEqual((await options.async_step_init(profile))["data"], profile)
 
     async def test_invalid_manual_address_never_creates_an_entry(self):
         module = self.load_flow()

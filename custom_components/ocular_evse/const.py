@@ -8,6 +8,12 @@ DEVICE_REPEATED = "repeated"
 DEVICE_ONCE_OFF = "once_off"
 DEVICE_DIAGNOSTICS = "diagnostics"
 
+CONF_COMPANION = "ocpp_companion"
+CONF_PONG = "ocpp_pong"
+CONF_PONG_TIMEOUT = "ocpp_pong_timeout"
+DEFAULT_PONG_TIMEOUT = 20
+COMPANION_PLATFORMS = ["binary_sensor", "sensor", "button"]
+
 CONF_PIN = "pin"
 CONF_USER_ID = "user_id"
 DEFAULT_USER_ID = "HomeAssistant"

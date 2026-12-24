@@ -7,13 +7,41 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.core import callback
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 from homeassistant.const import CONF_ADDRESS
-from .const import CONF_PIN, CONF_USER_ID, DEFAULT_USER_ID, DOMAIN
+from .const import (
+    CONF_COMPANION, CONF_PIN, CONF_PONG, CONF_PONG_TIMEOUT, CONF_USER_ID,
+    DEFAULT_PONG_TIMEOUT, DEFAULT_USER_ID, DOMAIN,
+)
+
+
+def _profile_fields(options):
+    source = vol.Optional(CONF_PONG)
+    if options.get(CONF_PONG):
+        source = vol.Optional(CONF_PONG, description={"suggested_value": options[CONF_PONG]})
+    return {
+        vol.Required(CONF_COMPANION, default=options.get(CONF_COMPANION, False)): bool,
+        source: EntitySelector(EntitySelectorConfig(domain="sensor", integration="ocpp")),
+        vol.Optional(
+            CONF_PONG_TIMEOUT, default=options.get(CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT)
+        ): vol.All(vol.Coerce(int), vol.Range(min=1)),
+    }
+
+
+class OcularOptionsFlow(OptionsFlowWithReload):
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(_profile_fields(self.config_entry.options))
+        )
 
 
 def _schema(default_address: str = "") -> vol.Schema:
     return vol.Schema({
+        **_profile_fields({}),
         vol.Required(CONF_ADDRESS, default=default_address): str,
         vol.Required(CONF_PIN): vol.All(str, vol.Length(min=6, max=6)),
         vol.Optional(CONF_USER_ID, default=DEFAULT_USER_ID): vol.All(str, vol.Length(min=1, max=16)),
@@ -22,6 +50,11 @@ def _schema(default_address: str = "") -> vol.Schema:
 
 class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry) -> OcularOptionsFlow:
+        return OcularOptionsFlow()
 
     def __init__(self) -> None:
         self._address = ""
@@ -47,8 +80,11 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
             if not errors:
                 await self.async_set_unique_id(address)
                 self._abort_if_unique_id_configured()
+                data = dict(user_input)
+                data[CONF_ADDRESS] = address
+                profile_keys = (CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT)
+                options = {key: data.pop(key) for key in profile_keys if key in data}
                 return self.async_create_entry(
-                    title="BESEN / Ocular EVSE",
-                    data={**user_input, CONF_ADDRESS: address},
+                    title="BESEN / Ocular EVSE", data=data, options=options
                 )
         return self.async_show_form(step_id="user", data_schema=_schema(self._address), errors=errors)
