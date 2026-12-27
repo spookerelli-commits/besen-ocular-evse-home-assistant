@@ -124,8 +124,9 @@ that an empty overnight week can remove restrictions in Bluetooth Offline mode.
 | --- | --- |
 | Plugged in outside a qualifying window | Wait in Preparing without starting a transaction. |
 | Eligible solar window | Request 6 A through the OCPP limited start action. No unrestricted retry. |
-| Charging from surplus | Add measured EV load back to net export, subtract reserve and divide by nominal voltage. Round down to whole amps. Step up by 1 A after sustained headroom. Reduce faster on import. |
-| Surplus below 6 A or outside both windows | Request 0 A on the tracked transaction. Resume after sustained surplus. |
+| Charging from surplus | Hold the limit while exporting or at zero grid flow. An increase needs at least the reserve plus one amp of headroom (440 W at the defaults). Measured EV power and timing checks still apply. |
+| Importing while charging | Divide the imported watts by nominal voltage and round up to whole amps. Reduce the session limit by that amount, without subtracting the reserve again. |
+| Reduction below 6 A or outside both windows | Request 0 A on the tracked transaction. Resume after sustained surplus or when the overnight window opens. |
 | Overnight window | Start or resume at the configured cap, including a late plug-in. |
 | Unplug or manual stop | Release the transaction. After a completed session the charger may need unplugging and reconnecting. |
 
@@ -406,7 +407,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.2**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.3**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

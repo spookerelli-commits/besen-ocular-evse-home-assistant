@@ -286,6 +286,9 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
         self.limit(9)
         self.values.update(session="9", grid="600")
         await self.tick(76)
+        self.limit(6)
+        self.values.update(session="6", grid="100")
+        await self.tick(91)
         self.limit(0)
 
     async def test_delayed_readback_allows_pause(self):
@@ -411,3 +414,46 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.p.week[2][0])
             self.assertTrue(self.s.schedule_draft_dirty)
             self.p.restore()
+
+    async def test_export_below_reserve_holds_despite_lagging_ev_power(self):
+        await self.begin()
+        self.values.update(session="8", ev="1.24")
+        for i, export in enumerate((192.19, 106.08, 194.40, 0, 439.99, 800)):
+            self.values["grid"] = str(-export)
+            await self.tick(120 + 15 * i)
+            self.assertEqual(self.p.solar.target, 8)
+        self.calls.assert_not_awaited()
+
+    async def test_reserve_required_for_increase_not_hold(self):
+        await self.begin()
+        self.values.update(session="6", ev="1.44", grid="-439.99")
+        await self.tick(120)
+        self.calls.assert_not_awaited()
+        self.values["grid"] = "-440"
+        await self.tick(135)
+        self.limit(7)
+        self.values.update(session="7", grid="-1")
+        await self.tick(150)
+        self.calls.assert_not_awaited()
+
+    async def test_import_steps_down_to_minimum_without_reserve_penalty(self):
+        await self.begin()
+        self.values.update(session="8", ev="1.24", grid="240")
+        await self.tick(120)
+        self.limit(7)
+        self.values.update(session="7", grid="0.01")
+        await self.tick(135)
+        self.limit(6)
+        self.values.update(session="6", grid="0.01")
+        await self.tick(150)
+        self.limit(0)
+
+    async def test_large_import_pauses_and_stale_export_cannot_hold(self):
+        await self.begin()
+        self.values.update(session="8", ev="1.63", grid="480.1")
+        await self.tick(120)
+        self.limit(0)
+        self.values.update(session="0", grid="-4000", connector="SuspendedEVSE")
+        self.age["grid"] = 46
+        await self.tick(135)
+        self.calls.assert_not_awaited()

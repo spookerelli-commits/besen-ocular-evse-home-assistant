@@ -143,20 +143,28 @@ class SolarController:
         allowed = min(cap, (self.surplus - reserve) // voltage)
         if amps:
             self.since = None
-            # After a confirmed ramp the grid already includes the new
-            # load, even if the OCPP meter still shows the previous step.
-            # Only use this incremental headroom while actually charging.
-            if (6 <= amps <= cap and ev > 0 and grid <= -reserve
-                    and plan.value("ocpp_connector") == "Charging"
-                    and 0 <= stamp - self.sent_at < 65):
-                allowed = min(cap, amps + int((-grid - reserve) // voltage))
+            # Grid power already includes the EV. The slower OCPP meter
+            # can still describe the previous step, so use signed grid
+            # flow for corrections during confirmed charging.
+            charging = ev > 0 and plan.value("ocpp_connector") == "Charging"
+            if charging and amps >= 6:
+                if grid > 0:
+                    allowed = min(cap, amps - math.ceil(grid / voltage))
+                elif -grid < reserve + voltage:
+                    allowed = min(cap, amps)
+                elif 0 <= stamp - self.sent_at < 65:
+                    allowed = min(cap, amps + 1)
+                else:
+                    # Without a recent ramp, retain the measured-power
+                    # check for increases but never cut while exporting.
+                    allowed = min(cap, max(amps, allowed))
             if allowed < 6:
                 self.reason = "Insufficient surplus"
                 return 0
             self.reason = "Solar"
             if allowed <= amps:
                 return allowed
-            if ev <= 0 or plan.value("ocpp_connector") != "Charging":
+            if not charging:
                 self.reason = "Waiting for EV meter"
                 return amps
             # Allow half a second of polling jitter. A cached pre-write

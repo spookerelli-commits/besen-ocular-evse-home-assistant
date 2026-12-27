@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.2** (experimental companion, standalone by default).
+- Current source: **v0.6.3** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,13 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.3 - 2026-12-27
+
+- Hold the solar current limit during confirmed charging when grid export
+  falls below the reserve. Keep the reserve for starts, resumes and increases.
+- Reduce the limit by the measured grid deficit rounded up to whole amps,
+  pausing when the resulting limit would be below 6 A.
 
 ### v0.6.2 - 2026-12-27
 
