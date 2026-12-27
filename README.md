@@ -104,7 +104,7 @@ the four OCPP mappings above. Add the following fields for the same charger.
 | EV active import power | OCPP measured charger power, W or kW. |
 | Session Current Limit | OCPP session number in amps with an entity ID ending in `_session_current_limit`. The station maximum is a separate control. |
 | Nominal voltage / maximum | Defaults of 240 V and 32 A. Set the cap within the installation and charger limits. It also applies to overnight charging when solar mode is enabled. |
-| Export reserve / delay | Defaults of 200 W and 300 seconds of continuous surplus before starting or resuming. |
+| Export reserve / delay | Defaults of 200 W and 15 seconds of continuous surplus before starting or resuming. |
 
 **Set the week** on Repeated charging. Solar start and stop initially show
 08:00 and 18:00. Set common or individual times, enable the desired solar
@@ -123,7 +123,13 @@ that an empty overnight week can remove restrictions in Bluetooth Offline mode.
 | Overnight window | Start or resume at the configured cap, including a late plug-in. |
 | Unplug or manual stop | Release the transaction. After a completed session the charger may need unplugging and reconnecting. |
 
-The controller checks every ten seconds. For solar regulation it rejects
+Grid changes trigger solar decisions. A ten-second watchdog also checks
+unchanged meter reports, stale data and schedule boundaries. Starting and
+resuming require two qualifying reports about 15 seconds apart by default.
+Existing installations keep their saved delay until changed in Options.
+After charging power is confirmed, increases are limited to 1 A per fresh
+report, about 15 seconds apart or longer. Reductions and pauses can occur
+on the next report. For solar regulation the controller rejects
 grid samples older than 45 seconds and EV power older than 90 seconds.
 It allows for slower EV reporting during startup and ramp steps. With
 fresh OCPP control, loss of valid power data during solar charging requests
@@ -394,7 +400,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.0**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.1**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

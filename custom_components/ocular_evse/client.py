@@ -16,7 +16,7 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -415,9 +415,24 @@ class OcularEvseClient:
             async def check_week(_now):
                 await self.weekly.tick(dt_util.now())
 
-            self.weekly.remove_timer = async_track_time_interval(
+            remove_timer = async_track_time_interval(
                 self.hass, check_week, timedelta(seconds=10)
             )
+            grid = self.weekly.options.get("solar_grid")
+            if grid:
+                async def grid_changed(_event):
+                    if self.weekly.solar.enabled:
+                        await check_week(None)
+
+                remove_grid = async_track_state_change_event(self.hass, [grid], grid_changed)
+
+                def unsubscribe():
+                    remove_grid()
+                    remove_timer()
+
+                self.weekly.remove_timer = unsubscribe
+            else:
+                self.weekly.remove_timer = remove_timer
         if self._runner is None:
             self._runner = self.hass.async_create_background_task(self._run(), "ocular_evse_ble")
 

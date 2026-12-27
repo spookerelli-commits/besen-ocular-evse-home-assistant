@@ -99,7 +99,7 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ramp_then_cloud_then_resume(self):
         await self.begin()
-        for i in range(110, 171, 10):
+        for i in range(120, 171, 10):
             await self.tick(i)
         self.limit(7)
         self.values.update(session="7", ev="1.68", grid="700")
@@ -226,7 +226,7 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_lagging_ev_meter_does_not_reverse_ramp(self):
         await self.begin()
-        for i in range(110, 171, 10):
+        for i in range(120, 171, 10):
             await self.tick(i)
         self.limit(7)
         self.values.update(session="7", ev="1.44", grid="-320")
@@ -242,3 +242,94 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
         await self.p.apply()
         await self.tick(15 * 3600)
         self.assertEqual(self.calls.await_args.args[2]["limit_amps"], "16")
+
+    async def test_default_delay_requires_new_report_for_start_and_resume(self):
+        self.p.options.pop("solar_delay")
+        await self.tick(0)
+        self.age["grid"] = 15
+        await self.tick(15)
+        self.calls.assert_not_awaited()
+        self.age.clear()
+        await self.tick(16)
+        self.assertEqual(self.calls.await_args.args[2]["limit_amps"], "6")
+        self.calls.reset_mock()
+        self.control = "on"
+        self.values.update(tx="42", session="6", connector="Charging", grid="400")
+        await self.tick(31)
+        self.limit(0)
+        self.values.update(session="0", connector="SuspendedEVSE", grid="-2400")
+        await self.tick(46)
+        await self.tick(50)
+        self.calls.assert_not_awaited()
+        await self.tick(61)
+        self.limit(6)
+        self.assertEqual(self.p.data["run"]["id"], "42")
+
+    async def test_one_step_per_fresh_report_with_slow_ev_power(self):
+        await self.begin()
+        self.values.update(grid="-1200")
+        await self.tick(45)
+        self.limit(7)
+        self.values.update(session="7", grid="-960")
+        self.age.update(grid=10, ev=10)
+        await self.tick(55)
+        self.calls.assert_not_awaited()
+        self.age.update(grid=0, ev=15)
+        await self.tick(60)
+        self.limit(8)
+        self.values.update(session="8", grid="-720")
+        self.age["ev"] = 30
+        await self.tick(75)
+        self.limit(9)
+        self.values.update(session="9", grid="600")
+        await self.tick(76)
+        self.limit(0)
+
+    async def test_delayed_readback_allows_pause(self):
+        await self.begin()
+        await self.tick(45)
+        self.limit(7)
+        await self.tick(55)
+        self.calls.assert_not_awaited()
+        self.values["grid"] = "800"
+        await self.tick(56)
+        self.limit(0)
+
+    async def test_gap_restarts_qualification(self):
+        self.p.options["solar_delay"] = 15
+        await self.tick(0)
+        await self.tick(40)
+        self.calls.assert_not_awaited()
+        await self.tick(55)
+        self.assertEqual(self.calls.await_count, 1)
+
+    async def test_grid_listener_runs_and_unsubscribes(self):
+        from unittest.mock import patch
+        self.p.load = AsyncMock()
+        self.p.tick = AsyncMock()
+        self.client._runner = False
+        self.client._disconnect = AsyncMock()
+        with patch.object(CLIENT, "async_track_state_change_event") as listen:
+            await self.client.start()
+            self.assertEqual(listen.call_args.args[1], ["sensor.grid"])
+            await listen.call_args.args[2](None)
+            self.p.tick.assert_awaited_once()
+            await self.client.stop()
+            listen.return_value.assert_called_once_with()
+
+    async def test_no_ramp_without_measured_ev_draw(self):
+        await self.begin()
+        self.values.update(ev="0", grid="-4600", connector="SuspendedEV")
+        await self.tick(120)
+        self.calls.assert_not_awaited()
+
+    async def test_recovered_suspension_requires_fresh_surplus(self):
+        await self.begin()
+        self.p.options["solar_delay"] = 15
+        self.p.solar.reset()
+        self.values.update(session="unknown", connector="SuspendedEVSE", grid="-2000", ev="0")
+        await self.tick(150)
+        self.limit(0)
+        self.values.update(session="0")
+        await self.tick(165)
+        self.limit(6)

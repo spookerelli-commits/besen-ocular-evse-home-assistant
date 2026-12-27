@@ -90,7 +90,7 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
            EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic", CONFIG="config"))
     module("homeassistant.helpers.device_registry", DeviceInfo=dict, async_get=Mock())
     module("homeassistant.helpers.event", async_track_time_change=Mock(),
-           async_track_time_interval=Mock())
+           async_track_time_interval=Mock(), async_track_state_change_event=Mock())
     module("homeassistant.helpers.storage", Store=Mock(side_effect=lambda *_args: Mock()))
     module("homeassistant.util", dt=SimpleNamespace(now=lambda: datetime.now(timezone.utc)))
     with patch.dict(sys.modules, modules):

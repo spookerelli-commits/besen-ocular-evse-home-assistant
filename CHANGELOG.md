@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.0** (experimental companion, standalone by default).
+- Current source: **v0.6.1** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -41,7 +41,15 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Release history
 
-### v0.6.0 - Unreleased
+### v0.6.1 - 2026-12-27
+
+- React to fresh grid measurements and default to a 15-second solar start
+  and resume delay. Existing saved delays remain configurable in Options.
+- Increase by up to 1 A per fresh reading about 15 seconds apart after
+  confirming charging power. Account for slower OCPP power updates.
+- Preserve the overnight schedule, meter watchdog and transaction checks.
+
+### v0.6.0 - 2026-12-25
 
 - Add opt-in single-phase surplus solar scheduling in OCPP companion mode.
   Stage per-day solar and overnight windows together. Existing overnight

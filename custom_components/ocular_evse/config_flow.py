@@ -34,7 +34,7 @@ def _profile_fields(options):
             selector["integration"] = "ocpp"
         links[field] = EntitySelector(EntitySelectorConfig(**selector))
     for key, default, low, high in (("solar_reserve", 200, 0, 5000),
-                                    ("solar_delay", 300, 30, 1800),
+                                    ("solar_delay", 15, 15, 1800),
                                     ("solar_voltage", 240, 200, 260),
                                     ("solar_max", 32, 6, 32)):
         links[vol.Optional(key, default=options.get(key, default))] = vol.All(

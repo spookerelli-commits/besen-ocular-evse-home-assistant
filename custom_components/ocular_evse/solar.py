@@ -8,7 +8,7 @@ import math
 DEFAULT_SOLAR = ((False, 480, 600),) * 7
 SOLAR_LINKS = ("solar_grid", "solar_ev_power", "solar_limit", "solar_charger")
 SOLAR_DEFAULTS = {
-    "solar_reserve": 200, "solar_delay": 300, "solar_voltage": 240, "solar_max": 32,
+    "solar_reserve": 200, "solar_delay": 15, "solar_voltage": 240, "solar_max": 32,
 }
 
 
@@ -45,6 +45,7 @@ class SolarController:
     def reset(self):
         self.since = None
         self.last_sample = None
+        self.last_grid = None
         self.surplus = None
         self.target = None
 
@@ -103,38 +104,63 @@ class SolarController:
             self.reason = "Outside windows"
             return 0
         get = plan.client.hass.states.get
-        grid = watts(get(opts["solar_grid"]), now, 45)
+        meter = get(opts["solar_grid"])
+        grid = watts(meter, now, 45)
         ev = watts(get(opts["solar_ev_power"]), now, 90) if amps else 0
         if grid is None or ev is None or ev < 0:
             self.reset()
             self.reason = "Check power meters"
             return 0
+        sample = meter.last_reported.timestamp()
         self.surplus = round(min(ev, amps * voltage) - grid)
-        allowed = min(cap, (self.surplus - opts["solar_reserve"]) // voltage)
-        # The grid meter may already include a ramp step that has not yet
-        # appeared on the slower EV meter. Hold while still exporting.
-        if 6 <= amps <= cap and grid <= -opts["solar_reserve"] and allowed < amps:
-            if 0 <= stamp - self.sent_at < 65:
+        # The watchdog also runs between meter events. A repeated sample
+        # cannot qualify a start or move the limit a second time.
+        if self.last_grid is not None:
+            gap = sample - self.last_grid
+            if gap == 0:
+                return amps
+            if gap < 0 or gap > 35:
                 self.since = None
+        self.last_grid = sample
+        reserve = opts["solar_reserve"]
+        allowed = min(cap, (self.surplus - reserve) // voltage)
+        if amps:
+            self.since = None
+            # After a confirmed ramp the grid already includes the new
+            # load, even if the OCPP meter still shows the previous step.
+            # Only use this incremental headroom while actually charging.
+            if (6 <= amps <= cap and ev > 0 and grid <= -reserve
+                    and plan.value("ocpp_connector") == "Charging"
+                    and 0 <= stamp - self.sent_at < 65):
+                allowed = min(cap, amps + int((-grid - reserve) // voltage))
+            if allowed < 6:
+                self.reason = "Insufficient surplus"
+                return 0
+            self.reason = "Solar"
+            if allowed <= amps:
+                return allowed
+            if ev <= 0 or plan.value("ocpp_connector") != "Charging":
                 self.reason = "Waiting for EV meter"
                 return amps
+            # Allow half a second of polling jitter. A cached pre-write
+            # sample cannot raise the current after a service call.
+            requested = (plan.data.get("run") or {}).get("requested", 0)
+            if sample - max(self.sent_at, requested) < 14.5:
+                return amps
+            return amps + 1
         if allowed < 6:
             self.since = None
             self.reason = "Insufficient surplus"
             return 0
-        if allowed <= amps:
-            self.since = None
-            self.reason = "Solar"
-            return allowed
         if self.since is None:
-            self.since = stamp
-        delay = 60 if amps else opts["solar_delay"]
-        if stamp - self.since < delay:
-            self.reason = "Solar" if amps else "Qualifying surplus"
-            return amps
+            self.since = sample
+        delay = opts["solar_delay"]
+        if sample - self.since < (14.5 if delay == 15 else delay):
+            self.reason = "Qualifying surplus"
+            return 0
         self.since = None
         self.reason = "Solar"
-        return amps + 1 if amps else 6
+        return 6
 
     async def start(self, now, amps):
         p = self.plan
@@ -241,6 +267,10 @@ class SolarController:
         # Until the slider has a value, explicitly establish the start profile.
         valid = reported is not None and math.isfinite(reported) and 0 <= reported <= 32
         amps = int(reported) if valid else run["initial"]
+        # OCPP restores the transaction but may forget its session limit.
+        # A suspended transaction must qualify again after a restart.
+        if not valid and connector == "SuspendedEVSE" and now.timestamp() - run["requested"] >= 75:
+            amps = 0
         if self.last_request is not None:
             amps = min(amps, self.last_request)
         if reported == self.last_request and self.last_request is not None:
@@ -249,16 +279,30 @@ class SolarController:
         # OCPP power arrives more slowly than grid samples. Allow one meter
         # interval for a fresh reading after an accepted start/resume.
         elapsed = now.timestamp() - max(run["requested"], self.sent_at)
-        if (0 <= elapsed < 75 and p.online() and in_window(self.week, now)
+        power = p.client.hass.states.get(p.options["solar_ev_power"])
+        measured = watts(power, now, 90)
+        confirmed = (connector == "Charging" and reported == 6
+                     and measured is not None and measured > 0
+                     and power.last_reported.timestamp() >= max(run["requested"], self.sent_at))
+        if (not confirmed and 0 <= elapsed < 75 and p.online() and in_window(self.week, now)
                 and not in_window(p.week, now) and self.last_request != 0
                 and (self.last_request == 6 or (not self.sent_at and run["initial"] == 6)
                      or (self.sent_at and reported == 6))):
-            grid = watts(p.client.hass.states.get(p.options["solar_grid"]), now, 45)
+            meter = p.client.hass.states.get(p.options["solar_grid"])
+            grid = watts(meter, now, 45)
+            self.since = None
+            self.last_grid = meter.last_reported.timestamp() if grid is not None else None
             self.target = 6 if grid is not None and grid <= 0 else 0
             self.surplus = None
             self.reason = "Solar start" if self.target else "Insufficient surplus"
         else:
             self.target = self.desired(now, amps)
+        if (self.last_request is not None and valid and reported < self.last_request
+                and self.target >= reported and self.target > 0
+                and 0 <= now.timestamp() - self.sent_at < 60):
+            self.target = self.last_request
+            self.reason = "Waiting for limit readback"
+            return
         if self.last_request is not None and self.target > self.last_request:
             self.target = self.last_request
             self.reason = "Waiting for limit readback"
