@@ -22,7 +22,7 @@ def watts(state, now, max_age):
     if state is None or not 0 <= (now - state.last_reported).total_seconds() <= max_age:
         return None
     unit = state.attributes.get("unit_of_measurement")
-    if unit not in ("kW", "W"):
+    if state.attributes.get("ocular_meter_output") or unit not in ("kW", "W"):
         return None
     try:
         value = float(state.state) * (1000 if unit == "kW" else 1)

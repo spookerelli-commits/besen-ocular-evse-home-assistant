@@ -14,7 +14,8 @@
           "ocpp_connector": "OCPP Connector Status sensor (optional)",
           "solar_charger": "OCPP charger ID for limited starts (optional)",
           "solar_grid": "Net grid power (W or kW, positive import)",
-          "solar_ev_power": "OCPP EV active import power (W or kW)",
+          "solar_ev_power": "EV power from OCPP or a dedicated circuit meter (W or kW)",
+          "solar_generation": "Solar generation (optional, W or kW, display only)",
           "solar_limit": "OCPP Session Current Limit (A, not station maximum)",
           "solar_reserve": "Export reserve (W)",
           "solar_delay": "Continuous surplus before start or resume (seconds)",
@@ -28,12 +29,18 @@
       }
     },
     "error": {
+      "invalid_meter": "Select a source meter in W or kW, not a companion output.",
+      "duplicate_meter": "Select a different meter for each input.",
       "ascii_only": "PIN and user ID must use ASCII characters only",
       "invalid_address": "Enter a Bluetooth address as six pairs separated by colons"
     },
     "abort": {"already_configured": "This charger is already configured"}
   },
   "options": {
+    "error": {
+      "invalid_meter": "Select a source meter in W or kW, not a companion output.",
+      "duplicate_meter": "Select a different meter for each input."
+    },
     "step": {
       "init": {
         "title": "OCPP companion",
@@ -47,7 +54,8 @@
           "ocpp_connector": "OCPP Connector Status sensor (optional)",
           "solar_charger": "OCPP charger ID for limited starts (optional)",
           "solar_grid": "Net grid power (W or kW, positive import)",
-          "solar_ev_power": "OCPP EV active import power (W or kW)",
+          "solar_ev_power": "EV power from OCPP or a dedicated circuit meter (W or kW)",
+          "solar_generation": "Solar generation (optional, W or kW, display only)",
           "solar_limit": "OCPP Session Current Limit (A, not station maximum)",
           "solar_reserve": "Export reserve (W)",
           "solar_delay": "Continuous surplus before start or resume (seconds)",
@@ -141,6 +149,10 @@
       "schedule_day_6_start": {"name": "Sunday start"}, "schedule_day_6_stop": {"name": "Sunday stop"}
     },
     "sensor": {
+      "companion_grid": {"name": "Companion net grid power"},
+      "companion_power": {"name": "Companion EV power"},
+      "companion_energy": {"name": "Companion EV energy estimate"},
+      "companion_generation": {"name": "Companion solar generation"},
       "start_policy": {"name": "Charger start policy"},
       "offline_output": {"name": "Offline charging status"},
       "weekly_schedule": {"name": "Weekly schedule status"},

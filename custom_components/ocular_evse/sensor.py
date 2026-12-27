@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import bluetooth
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
 from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
@@ -22,6 +23,7 @@ from .const import (
 )
 from .entity import OcularEntity
 from .weekly import pong_status
+from .solar import watts
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -89,6 +91,7 @@ async def async_setup_entry(
     client = entry.runtime_data
     if client.companion:
         async_add_entities([
+            *companion_meters(client, entry.options),
             StartPolicy(client), OfflineOutput(client), WeekStatus(client),
             ChargerMode(client),
             OcppReports(
@@ -107,6 +110,123 @@ async def async_setup_entry(
         if description.key == "advertisement_rssi" else OcularSensor(client, description)
         for description in SENSORS
     )
+
+
+def companion_meters(client, options):
+    if source := options.get("solar_ev_power"):
+        yield CompanionPower(client, source)
+        yield CompanionEnergy(client, source)
+    if source := options.get("solar_generation"):
+        yield CompanionPower(client, source, "companion_generation")
+    if source := options.get("solar_grid"):
+        yield CompanionPower(client, source, "companion_grid")
+
+
+class CompanionPower(OcularEntity, SensorEntity):
+    """Use the selected meter Online and only fresh AC telemetry Offline."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_extra_state_attributes = {"ocular_meter_output": True}
+
+    def __init__(self, client, source, key="companion_power"):
+        self.source = source
+        self.ev = key in ("companion_power", "companion_energy")
+        self._attr_translation_key = key
+        super().__init__(client, self._attr_translation_key)
+
+    def _reading(self):
+        plan = self.client.weekly
+        if self.ev and not (plan.online() and plan.recent()):
+            sample = self.client.offline_sample()
+            return ("offline", sample.get("power") if sample else None)
+        state = self.client.hass.states.get(self.source)
+        if self._attr_translation_key == "companion_grid":
+            return self.source, watts(state, datetime.now(timezone.utc), 45)
+        value = watts(state, datetime.now(timezone.utc), 90)
+        return (self.source, value if value is not None and value >= 0 else None)
+
+    @property
+    def available(self):
+        return self._reading()[1] is not None
+
+    @property
+    def native_value(self):
+        return self._reading()[1]
+
+    async def async_added_to_hass(self):
+        if self.ev:
+            self.async_on_remove(self.client.add_listener(self._refresh))
+        self.async_on_remove(async_track_state_change_event(self.hass, [self.source], self._refresh))
+        self.async_on_remove(async_track_time_interval(self.hass, self._refresh, timedelta(seconds=10)))
+
+    @callback
+    def _refresh(self, _event=None):
+        self.async_write_ha_state()
+
+
+class CompanionEnergy(CompanionPower):
+    """Integrate measured watts without joining unrelated absolute counters."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    def __init__(self, client, source):
+        super().__init__(client, source, "companion_energy")
+        key = client.address.replace(":", "").lower()
+        self._store = Store(client.hass, 1, f"ocular_evse.{key}_companion_energy")
+        self._previous = None
+        self._total = None
+        self._pending = False
+
+    @property
+    def available(self):
+        return self._total is not None
+
+    @property
+    def native_value(self):
+        return round(self._total, 6) if self._total is not None else None
+
+    async def async_added_to_hass(self):
+        saved = await self._store.async_load()
+        if saved is not None:
+            self._total = saved["kwh"]
+        await super().async_added_to_hass()
+        self._sample()
+
+    @callback
+    def _snapshot(self):
+        self._pending = False
+        return {"kwh": self._total}
+
+    async def async_will_remove_from_hass(self):
+        await super().async_will_remove_from_hass()
+        if self._pending:
+            await self._store.async_save(self._snapshot())
+
+    @callback
+    def _refresh(self, _event=None):
+        self._sample()
+        self.async_write_ha_state()
+
+    def _sample(self):
+        source, power = self._reading()
+        now = time.monotonic()
+        previous = self._previous
+        self._previous = None
+        if power is not None:
+            self._previous = (source, power, now)
+            if self._total is None:
+                self._total = 0.0
+            # Left rectangles suit stepped loads. Never fill a gap or a mode change.
+            if previous and previous[0] == source and 0 < now - previous[2] <= 20:
+                delta = previous[1] * (now - previous[2]) / 3_600_000
+                self._total += delta
+                if delta and not self._pending:
+                    self._pending = True
+                    self._store.async_delay_save(self._snapshot, 60)
 
 
 class CompanionDiagnostic(OcularEntity, SensorEntity):

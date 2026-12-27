@@ -115,6 +115,20 @@ class Release040Tests(unittest.IsolatedAsyncioTestCase):
 
 
 class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_meter_selection_checks_units_duplicates_and_feedback(self):
+        validate = self.load_flow()._meter_errors
+        flow = Mock()
+        state = SimpleNamespace(state="10", attributes={"unit_of_measurement": "W"})
+        flow.hass.states.get.return_value = state
+        inputs = {"solar_grid": "sensor.grid", "solar_ev_power": "sensor.circuit"}
+        self.assertEqual(validate(flow, inputs), {})
+        self.assertEqual(validate(flow, dict(inputs, solar_generation="sensor.grid")),
+                         {"solar_generation": "duplicate_meter"})
+        state.attributes["unit_of_measurement"] = "kWh"
+        self.assertEqual(validate(flow, inputs)["solar_grid"], "invalid_meter")
+        state.attributes.update(unit_of_measurement="kW", ocular_meter_output=True)
+        self.assertEqual(validate(flow, inputs)["solar_ev_power"], "invalid_meter")
+
     def load_flow(self):
         package = ModuleType("config_input_test")
         package.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "ocular_evse")]
@@ -153,6 +167,7 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
                    "ocpp_pong_timeout": 15, "ocpp_control": "switch.example",
                    "ocpp_transaction": "sensor.tx", "ocpp_connector": "sensor.connector",
                    "solar_charger": "example", "solar_grid": "sensor.grid",
+                   "solar_generation": "sensor.pv",
                    "solar_ev_power": "sensor.power", "solar_limit": "number.test_session_current_limit",
                    "solar_max": 16, "solar_reserve": 150, "solar_delay": 60, "solar_voltage": 230}
         result = await flow.async_step_user({

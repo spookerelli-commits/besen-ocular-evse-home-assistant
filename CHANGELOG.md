@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.3** (experimental companion, standalone by default).
+- Current source: **v0.6.4b1** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,17 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.4b1 - 2026-12-27
+
+- Choose separate grid, EV and optional solar generation power sensors in Configure. EV power can come from OCPP or a dedicated circuit meter. Generation is for display only.
+- Add companion grid, solar and EV power sensors with stable identities when meters change. EV power follows the selected meter Online and fresh Bluetooth readings Offline.
+- Add a persistent EV energy estimate in kWh. It starts at zero, skips telemetry gaps and does not backfill earlier sessions.
+- Reject duplicate selections, incompatible power units and feedback from companion outputs.
+
+Change meters between sessions. For Home Assistant Energy, prefer a dedicated cumulative EV meter where available. Avoid counting the same charging periods twice. Existing dashboards and recorder history are unchanged.
+
+190 local tests passed. Startup and suspended operation were verified on hardware. Positive-load energy accuracy and recovery of a nonzero total after restart still need live testing.
 
 ### v0.6.3 - 2026-12-27
 

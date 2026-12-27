@@ -85,6 +85,42 @@ charging outside your preferred hours.
 Unknown mode blocks new starts. An already tracked OCPP stop is still
 checked if Bluetooth becomes unavailable. There is no automatic failover.
 
+### Choosing meters and tracking EV energy
+
+In **Settings > Devices & services > BESEN / Ocular EVSE > Configure**, choose
+the power sensors listed below. Use distinct source entities, including meters
+without a device class if they report W or kW. Check the grid sign while
+importing and exporting. Change meters between transactions. Changing a grid
+or EV mapping during a managed solar session blocks further automatic
+adjustments for that session.
+
+For dashboard cards, select **Companion net grid power**, **Companion EV power**
+and optionally **Companion solar generation**. Their identities stay the same
+when you replace the inputs. Existing cards linked directly to a source
+still need to be changed once. Grid readings expire after 45 seconds and
+Online EV and generation readings after 90 seconds.
+
+For **Energy > Individual devices**, use one of these approaches.
+
+- Prefer a dedicated EV circuit meter's cumulative kWh and matching power
+  when it measures the charger in both modes.
+- Otherwise pair **Companion EV energy estimate** with **Companion EV power**.
+  Select EV power and the OCPP pong sensor in Configure. Confirmed Online
+  mode with recent pong reports uses the selected power. Confirmed Offline
+  mode uses fresh charger Bluetooth AC frames. This works in the companion
+  profile only. Standalone Bluetooth retains its original lifetime total.
+
+The estimate starts at zero on the first valid sample. It integrates the
+previous measured watts over elapsed time, skips missing readings, mode
+transitions and sampling gaps over 20 seconds, and restores saved kWh on
+reload. It cannot recover charging during downtime. An abrupt shutdown can
+lose about a minute of updates. It does not import older sessions.
+
+Never add two sources covering the same charging periods. Review the
+cutover date before changing sources. Removing a device from Energy can
+hide its earlier statistics from that dashboard. The integration does
+not edit Energy preferences, recorder history, grid or solar energy sources.
+
 ### Surplus solar and overnight handover (experimental)
 
 Solar is off after an upgrade. Keep all solar weekdays off to retain the
@@ -101,7 +137,8 @@ the four OCPP mappings above. Add the following fields for the same charger.
 | --- | --- |
 | OCPP charger ID | Charger identity accepted by [OCPP start transaction](https://github.com/lbbrhzn/ocpp/blob/main/custom_components/ocpp/services.yaml). |
 | Net grid power | Signed W or kW, positive for import, negative for export. Must include the EV. Do not select solar generation. |
-| EV active import power | OCPP measured charger power, W or kW. |
+| EV active import power | Measured OCPP active import or a dedicated EV circuit power sensor, positive W or kW. |
+| Solar generation | Optional gross PV output in W or kW for display only. Surplus control uses net grid export. |
 | Session Current Limit | OCPP session number in amps with an entity ID ending in `_session_current_limit`. The station maximum is a separate control. |
 | Nominal voltage / maximum | Defaults of 240 V and 32 A. Set the cap within the installation and charger limits. It also applies to overnight charging when solar mode is enabled. |
 | Export reserve / delay | Defaults of 200 W and 15 seconds of continuous surplus before starting or resuming. |
@@ -407,7 +444,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.3**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.4b1**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

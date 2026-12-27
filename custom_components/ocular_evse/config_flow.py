@@ -27,10 +27,10 @@ def _profile_fields(options):
         field = vol.Optional(key, description={"suggested_value": options[key]}) if options.get(key) else vol.Optional(key)
         links[field] = EntitySelector(EntitySelectorConfig(domain=domain, integration="ocpp"))
     for key, domain in (("solar_grid", "sensor"), ("solar_ev_power", "sensor"),
-                        ("solar_limit", "number")):
+                        ("solar_generation", "sensor"), ("solar_limit", "number")):
         field = vol.Optional(key, description={"suggested_value": options[key]}) if options.get(key) else vol.Optional(key)
         selector = {"domain": domain}
-        if key != "solar_grid":
+        if key == "solar_limit":
             selector["integration"] = "ocpp"
         links[field] = EntitySelector(EntitySelectorConfig(**selector))
     for key, default, low, high in (("solar_reserve", 200, 0, 5000),
@@ -52,12 +52,34 @@ def _profile_fields(options):
     }
 
 
+def _meter_errors(flow, values):
+    """Allow unclassified meters, but reject incompatible or circular inputs."""
+    errors = {}
+    seen = set()
+    for key in ("solar_grid", "solar_ev_power", "solar_generation"):
+        entity_id = values.get(key)
+        if not entity_id:
+            continue
+        hass = getattr(flow, "hass", None)
+        state = hass.states.get(entity_id) if hass else None
+        if entity_id in seen:
+            errors[key] = "duplicate_meter"
+        elif state and (state.attributes.get("ocular_meter_output")
+                        or (state.state not in ("unknown", "unavailable")
+                            and state.attributes.get("unit_of_measurement") not in ("W", "kW"))):
+            errors[key] = "invalid_meter"
+        seen.add(entity_id)
+    return errors
+
+
 class OcularOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        if user_input is not None:
+        errors = _meter_errors(self, user_input or {})
+        if user_input is not None and not errors:
             return self.async_create_entry(title="", data=user_input)
         return self.async_show_form(
-            step_id="init", data_schema=vol.Schema(_profile_fields(self.config_entry.options))
+            step_id="init", errors=errors,
+            data_schema=vol.Schema(_profile_fields(user_input or self.config_entry.options))
         )
 
 
@@ -89,7 +111,7 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_user()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
+        errors = _meter_errors(self, user_input or {})
         if user_input is not None:
             address = user_input[CONF_ADDRESS].strip().upper()
             if not re.fullmatch(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", address):
@@ -106,7 +128,7 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
                 data[CONF_ADDRESS] = address
                 profile_keys = ("schedule_autosave", CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT,
                                 "ocpp_control", "ocpp_transaction", "ocpp_connector",
-                                "solar_grid", "solar_ev_power", "solar_limit", "solar_charger",
+                                "solar_grid", "solar_ev_power", "solar_generation", "solar_limit", "solar_charger",
                                 "solar_max", "solar_reserve", "solar_delay", "solar_voltage")
                 options = {key: data.pop(key) for key in profile_keys if key in data}
                 return self.async_create_entry(
