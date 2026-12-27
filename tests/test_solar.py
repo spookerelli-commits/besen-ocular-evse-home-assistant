@@ -10,6 +10,9 @@ import test_startup_energy as harness
 CLIENT, SENSOR, _, TIMES = harness.load_integration(include_time=True)
 
 
+SWITCHES = harness.load_integration(include_switch=True)
+
+
 class SolarTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.hass = Mock()
@@ -333,3 +336,78 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
         self.values.update(session="0")
         await self.tick(165)
         self.limit(6)
+
+    async def test_autosave_all_day_priority_and_off(self):
+        self.p.options["schedule_autosave"] = True
+        master = SWITCHES.SurplusSolar(self.client)
+        await master.async_turn_on()
+        self.assertTrue(self.p.solar.always)
+        self.assertFalse(self.s.schedule_draft_dirty)
+        self.now = self.base.replace(hour=20)
+        self.assertEqual(self.p.solar.desired(self.now, 0), 0)
+        self.assertEqual(self.p.solar.reason, "Qualifying surplus")
+        self.assertEqual(self.p.solar.desired(self.base.replace(hour=1), 0), 32)
+        self.p.store.async_load.return_value = self.p.data.copy()
+        await self.p.load()
+        self.assertTrue(master.is_on)
+        await master.async_turn_off()
+        self.assertFalse(master.is_on)
+        self.assertFalse(self.p.solar.enabled)
+        self.assertTrue(all(day[0] for day in self.p.week))
+        self.calls.assert_not_awaited()
+        self.client._send.assert_not_awaited()
+
+    async def test_autosave_common_daily_and_solar_fields(self):
+        self.p.options["schedule_autosave"] = True
+        await TIMES.OcularScheduleTime(self.client, False).async_set_value(time(1))
+        self.assertEqual(self.p.week, ((True, 60, 299),) * 7)
+        await TIMES.OcularDailyScheduleTime(self.client, 1, True).async_set_value(time(5))
+        self.assertEqual(self.p.week[1], (True, 60, 240))
+        await SWITCHES.OcularScheduleDaySwitch(self.client, 0).async_turn_off()
+        self.assertFalse(self.p.week[0][0])
+        await TIMES.SolarTime(self.client, None, False).async_set_value(time(9))
+        await SWITCHES.SolarDay(self.client, 2).async_turn_off()
+        self.assertEqual(self.p.solar.week[2], (False, 540, 540))
+        self.assertFalse(self.s.schedule_draft_dirty)
+
+    async def test_autosave_rollback_and_transaction_guard(self):
+        self.p.options["schedule_autosave"] = True
+        saved = self.p.data.copy()
+        start = TIMES.OcularDailyScheduleTime(self.client, 1, False)
+        with self.assertRaisesRegex(RuntimeError, "different"):
+            await start.async_set_value(time(5, 59))
+        self.assertEqual(start.native_value, time(0))
+        self.assertEqual(self.p.data, saved)
+        self.p.store.async_save.side_effect = OSError("full")
+        with self.assertRaises(OSError):
+            await start.async_set_value(time(1))
+        self.assertEqual(start.native_value, time(0))
+        self.p.store.async_save.side_effect = None
+        await self.begin()
+        with self.assertRaisesRegex(RuntimeError, "End the scheduled"):
+            await SWITCHES.SurplusSolar(self.client).async_turn_off()
+        self.assertTrue(self.p.solar.enabled)
+        self.assertFalse(self.s.schedule_draft_dirty)
+        self.calls.assert_not_awaited()
+
+    async def test_autosave_serializes_edits(self):
+        import asyncio
+        self.p.options["schedule_autosave"] = True
+        async def delayed_save(data):
+            await asyncio.sleep(0)
+        self.p.store.async_save.side_effect = delayed_save
+        await asyncio.gather(
+            SWITCHES.OcularScheduleDaySwitch(self.client, 2).async_turn_off(),
+            TIMES.OcularDailyScheduleTime(self.client, 2, False).async_set_value(time(2)),
+        )
+        self.assertEqual(self.p.week[2], (False, 120, 239))
+        self.assertFalse(self.s.schedule_draft_dirty)
+
+    async def test_manual_and_standalone_keep_drafts(self):
+        for companion in (True, False):
+            self.client.companion = companion
+            self.p.options["schedule_autosave"] = not companion
+            await SWITCHES.OcularScheduleDaySwitch(self.client, 2).async_turn_off()
+            self.assertTrue(self.p.week[2][0])
+            self.assertTrue(self.s.schedule_draft_dirty)
+            self.p.restore()

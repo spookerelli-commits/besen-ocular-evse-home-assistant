@@ -35,6 +35,7 @@ class SolarController:
     def __init__(self, plan):
         self.plan = plan
         self.draft = DEFAULT_SOLAR
+        self.draft_always = False
         self.reason = "Disabled"
         self.surplus = None
         self.target = None
@@ -55,9 +56,25 @@ class SolarController:
 
     @property
     def enabled(self):
-        return any(row[0] for row in self.week)
+        return self.always or any(row[0] for row in self.week)
+
+    @property
+    def always(self):
+        return self.plan.data.get("solar_always") is True
+
+    def in_solar_window(self, now):
+        return self.always or in_window(self.week, now)
+
+    def stage_always(self, enabled):
+        """The master switch selects all-day or off. Keep advanced time fields."""
+        self.draft_always = enabled
+        self.draft = tuple((False, start, length) for _, start, length in self.draft)
+        self.plan.client.state.schedule_draft_dirty = True
+        self.plan.client._notify()
 
     def stage(self, day, *, enabled=None, start=None, end=None):
+        if enabled:
+            self.draft_always = False
         rows = list(self.draft)
         for i in range(7) if day is None else (day,):
             on, old, length = rows[i]
@@ -99,7 +116,7 @@ class SolarController:
             self.reset()
             self.reason = "Overnight"
             return cap
-        if not in_window(self.week, now):
+        if not self.in_solar_window(now):
             self.reset()
             self.reason = "Outside windows"
             return 0
@@ -284,7 +301,7 @@ class SolarController:
         confirmed = (connector == "Charging" and reported == 6
                      and measured is not None and measured > 0
                      and power.last_reported.timestamp() >= max(run["requested"], self.sent_at))
-        if (not confirmed and 0 <= elapsed < 75 and p.online() and in_window(self.week, now)
+        if (not confirmed and 0 <= elapsed < 75 and p.online() and self.in_solar_window(now)
                 and not in_window(p.week, now) and self.last_request != 0
                 and (self.last_request == 6 or (not self.sent_at and run["initial"] == 6)
                      or (self.sent_at and reported == 6))):

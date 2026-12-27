@@ -149,7 +149,7 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         flow.async_set_unique_id = AsyncMock()
         flow._abort_if_unique_id_configured = Mock()
         flow.async_create_entry = Mock(side_effect=lambda **data: data)
-        profile = {"ocpp_companion": True, "ocpp_pong": "sensor.example",
+        profile = {"ocpp_companion": True, "schedule_autosave": True, "ocpp_pong": "sensor.example",
                    "ocpp_pong_timeout": 15, "ocpp_control": "switch.example",
                    "ocpp_transaction": "sensor.tx", "ocpp_connector": "sensor.connector",
                    "solar_charger": "example", "solar_grid": "sensor.grid",

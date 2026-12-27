@@ -106,6 +106,12 @@ the four OCPP mappings above. Add the following fields for the same charger.
 | Nominal voltage / maximum | Defaults of 240 V and 32 A. Set the cap within the installation and charger limits. It also applies to overnight charging when solar mode is enabled. |
 | Export reserve / delay | Defaults of 200 W and 15 seconds of continuous surplus before starting or resuming. |
 
+**Optional simple controls.** Enable **Save each companion schedule edit
+immediately** in options to skip Apply. The **Surplus solar charging** switch
+selects all-day surplus or overnight only. Overnight takes priority. See
+[dashboard setup](docs/DASHBOARD.md#save-edits-immediately) before switching
+from timed solar. Existing installations keep manual saving by default.
+
 **Set the week** on Repeated charging. Solar start and stop initially show
 08:00 and 18:00. Set common or individual times, enable the desired solar
 weekdays and press **Apply weekly schedule**. At least one enabled solar
@@ -400,7 +406,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.1**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.2**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

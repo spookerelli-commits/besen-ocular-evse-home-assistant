@@ -37,6 +37,24 @@ Use confirmation for Apply. Leave this editor visible for both modes.
 Show Charger mode over Bluetooth and OCPP pong reports alongside the week.
 The integration chooses the execution path. No helper automations are needed.
 
+### Save edits immediately
+
+In companion options enable **Save each companion schedule edit immediately**.
+Then omit Apply and Discard from the companion dashboard. Each valid day or
+time edit saves the whole week in Home Assistant. An invalid edit rolls back.
+Disable a day before changing both times if an intermediate value would overlap.
+With instant saving, even an intermediate valid window can start charging.
+Disabling every overnight day can allow unrestricted Offline charging.
+Offline writes still wait for an idle unplugged charger and verified readback.
+
+For a simple dashboard add **Surplus solar charging** and the overnight
+controls. Turning it on uses surplus at any hour outside overnight charging.
+Turning it off selects overnight only. Either action clears the timed solar
+day selections and retains the time fields. Enabling a solar weekday returns
+to timed operation. Existing timed schedules stay active until edited.
+End a managed transaction before switching between solar and overnight-only.
+Status attributes `schedule_autosave` and `solar_always` describe the saved mode.
+
 ### Solar controls
 
 On the same Repeated charging device add Solar start and Solar stop for

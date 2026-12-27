@@ -68,9 +68,9 @@ class OcularScheduleTime(OcularEntity, TimeEntity):
     async def async_set_value(self, value: time) -> None:
         new_minute = value.hour * 60 + value.minute
         if self._is_stop:
-            self.client.stage_schedule_all_days_time(stop_minute=new_minute)
+            await self.client.weekly.edit(self.client.stage_schedule_all_days_time, stop_minute=new_minute)
         else:
-            self.client.stage_schedule_all_days_time(start_minute=new_minute)
+            await self.client.weekly.edit(self.client.stage_schedule_all_days_time, start_minute=new_minute)
 
 
 class OcularDailyScheduleTime(OcularEntity, TimeEntity):
@@ -98,9 +98,9 @@ class OcularDailyScheduleTime(OcularEntity, TimeEntity):
     async def async_set_value(self, value: time) -> None:
         minute = value.hour * 60 + value.minute
         if self._is_stop:
-            self.client.stage_schedule_day_time(self._day, stop_minute=minute)
+            await self.client.weekly.edit(self.client.stage_schedule_day_time, self._day, stop_minute=minute)
         else:
-            self.client.stage_schedule_day_time(self._day, start_minute=minute)
+            await self.client.weekly.edit(self.client.stage_schedule_day_time, self._day, start_minute=minute)
 
 
 class SolarTime(OcularEntity, TimeEntity):
@@ -124,4 +124,4 @@ class SolarTime(OcularEntity, TimeEntity):
 
     async def async_set_value(self, value):
         minutes = value.hour * 60 + value.minute
-        self.client.weekly.solar.stage(self.day, **{"end" if self.stop else "start": minutes})
+        await self.client.weekly.edit(self.client.weekly.solar.stage, self.day, **{"end" if self.stop else "start": minutes})

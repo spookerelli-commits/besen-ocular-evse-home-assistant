@@ -25,6 +25,7 @@ async def async_setup_entry(
     if client.companion:
         async_add_entities([
             *(OcularScheduleDaySwitch(client, day) for day in range(7)),
+            SurplusSolar(client),
             *(SolarDay(client, day) for day in range(7)),
         ])
         return
@@ -95,10 +96,35 @@ class OcularScheduleDaySwitch(OcularEntity, SwitchEntity):
         return self.client.state.schedule_draft_enabled_days[self._day]
 
     async def async_turn_on(self, **kwargs) -> None:
-        self.client.stage_schedule_day_enabled(self._day, True)
+        await self.client.weekly.edit(self.client.stage_schedule_day_enabled, self._day, True)
 
     async def async_turn_off(self, **kwargs) -> None:
-        self.client.stage_schedule_day_enabled(self._day, False)
+        await self.client.weekly.edit(self.client.stage_schedule_day_enabled, self._day, False)
+
+
+class SurplusSolar(OcularEntity, SwitchEntity):
+    """Select continuous surplus charging or overnight only."""
+
+    _attr_translation_key = "surplus_solar"
+    _attr_icon = "mdi:solar-power"
+
+    def __init__(self, client):
+        super().__init__(client, self._attr_translation_key, DEVICE_REPEATED)
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def is_on(self):
+        solar = self.client.weekly.solar
+        return solar.draft_always or any(on for on, _, _ in solar.draft)
+
+    async def async_turn_on(self, **kwargs):
+        await self.client.weekly.edit(self.client.weekly.solar.stage_always, True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.client.weekly.edit(self.client.weekly.solar.stage_always, False)
 
 
 class SolarDay(OcularEntity, SwitchEntity):
@@ -118,7 +144,7 @@ class SolarDay(OcularEntity, SwitchEntity):
         return self.client.weekly.solar.draft[self.day][0]
 
     async def async_turn_on(self, **kwargs):
-        self.client.weekly.solar.stage(self.day, enabled=True)
+        await self.client.weekly.edit(self.client.weekly.solar.stage, self.day, enabled=True)
 
     async def async_turn_off(self, **kwargs):
-        self.client.weekly.solar.stage(self.day, enabled=False)
+        await self.client.weekly.edit(self.client.weekly.solar.stage, self.day, enabled=False)

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from .solar import SolarController
@@ -71,6 +72,7 @@ class WeeklyPlan:
         self.data = {}
         self.started = datetime.now(timezone.utc)
         self.busy = False
+        self.edit_lock = asyncio.Lock()
         self.pending = False
         self.offline_status = "Waiting for Offline sync"
         self.last_event = None
@@ -95,6 +97,7 @@ class WeeklyPlan:
 
     def restore(self):
         self.solar.draft = self.solar.week
+        self.solar.draft_always = self.solar.always
         s = self.client.state
         if self.week:
             s.schedule_draft_enabled_days, s.schedule_draft_start_minutes, s.schedule_draft_duration_minutes = zip(*self.week)
@@ -136,6 +139,23 @@ class WeeklyPlan:
             return "Configure OCPP entities"
         return "OCPP scheduled" if self.recent() else "Waiting for OCPP"
 
+    async def edit(self, stage, *args, **kwargs):
+        """Serialize edits from separate time and switch platforms."""
+        if not self.client.companion or not self.options.get("schedule_autosave"):
+            stage(*args, **kwargs)
+            return
+        async with self.edit_lock:
+            if self.busy or self.client._stop.is_set():
+                raise HomeAssistantError("Schedule busy. Try again shortly.")
+            try:
+                stage(*args, **kwargs)
+                await self.apply()
+            except Exception as err:
+                self.restore()
+                if isinstance(err, ValueError):
+                    raise HomeAssistantError(str(err)) from err
+                raise
+
     async def apply(self):
         c = self.client
         if self.busy or c._mode_busy or not (self.online() or c.offline_confirmed()):
@@ -144,7 +164,8 @@ class WeeklyPlan:
         week = validate_week(tuple(zip(s.schedule_draft_enabled_days, s.schedule_draft_start_minutes,
                                        s.schedule_draft_duration_minutes, strict=True)))
         solar = validate_week(self.solar.draft)
-        active = any(row[0] for row in solar)
+        always = self.solar.draft_always
+        active = always or any(row[0] for row in solar)
         if active and not self.solar.linked():
             raise ValueError("Configure charger ID, OCPP entities, session limit ending in _session_current_limit and both power meters")
         if active != self.solar.enabled and self.data.get("run"):
@@ -153,10 +174,11 @@ class WeeklyPlan:
             raise ValueError("Select this charger's OCPP entities in Configure first")
         self.busy = True
         try:
-            await self.save(week=week, solar=solar)
+            await self.save(week=week, solar=solar, solar_always=always)
             self.solar.reset()
             self.solar.reason = "Waiting for controller" if active else "Disabled"
-            s.schedule_draft_dirty = solar != self.solar.draft or week != tuple(zip(
+            solar_changed = always != self.solar.draft_always or solar != self.solar.draft
+            s.schedule_draft_dirty = solar_changed or week != tuple(zip(
                 s.schedule_draft_enabled_days, s.schedule_draft_start_minutes,
                 s.schedule_draft_duration_minutes, strict=True
             ))

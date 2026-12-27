@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.1** (experimental companion, standalone by default).
+- Current source: **v0.6.2** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,16 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.2 - 2026-12-27
+
+- Add optional immediate saving for companion schedule edits. Serialize
+  edits and restore the saved week if validation or storage fails.
+- Add a Surplus solar charging switch for all-day surplus or overnight only.
+  Overnight takes priority. Using this switch clears timed solar day
+  selections but keeps their times. Existing schedules remain unchanged
+  until edited. Manual saving remains the default.
+- Preserve transaction ownership checks and verified Offline schedule sync.
 
 ### v0.6.1 - 2026-12-27
 

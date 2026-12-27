@@ -6,6 +6,7 @@
         "title": "Connect to BESEN / Ocular EVSE",
         "description": "Enter the six-character PIN used by EVSEMaster. The PIN remains in Home Assistant.",
         "data": {
+          "schedule_autosave": "Save each companion schedule edit immediately",
           "ocpp_companion": "OCPP companion (clock sync on Offline transition, no Bluetooth start)",
           "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
           "ocpp_control": "OCPP Charge Control switch (optional)",
@@ -38,6 +39,7 @@
         "title": "OCPP companion",
         "description": "Enable to leave charging to OCPP. Choose this charger's Latency Pong sensor for link monitoring. Clearing the checkbox restores standalone Bluetooth controls and automatic clock sync on reload.",
         "data": {
+          "schedule_autosave": "Save each companion schedule edit immediately",
           "ocpp_companion": "OCPP companion",
           "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
           "ocpp_control": "OCPP Charge Control switch (optional)",
@@ -93,6 +95,7 @@
       "charging_session": {"name": "Charging session history"}
     },
     "switch": {
+      "surplus_solar": {"name": "Surplus solar charging"},
       "solar_day_0": {"name": "Solar Monday"},
       "solar_day_1": {"name": "Solar Tuesday"},
       "solar_day_2": {"name": "Solar Wednesday"},

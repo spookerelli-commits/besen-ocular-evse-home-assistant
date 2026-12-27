@@ -38,7 +38,7 @@ def callback(func):
     return func
 
 
-def load_integration(include_time=False, include_setup=False, include_number=False, include_button=False):
+def load_integration(include_time=False, include_setup=False, include_number=False, include_button=False, include_switch=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -57,6 +57,7 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
     module("homeassistant")
     module("homeassistant.components", bluetooth=Mock())
     module("homeassistant.components.button", ButtonEntity=type("ButtonEntity", (Entity,), {}))
+    module("homeassistant.components.switch", SwitchEntity=type("SwitchEntity", (Entity,), {}))
     module("homeassistant.components.time", TimeEntity=type("TimeEntity", (Entity,), {}))
     module("homeassistant.components.number", NumberEntity=type("NumberEntity", (Entity,), {}),
            NumberDeviceClass=SimpleNamespace(CURRENT="current"),
@@ -99,6 +100,8 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
         protocol = importlib.import_module("energy_test_integration.protocol")
         time_entities = importlib.import_module("energy_test_integration.time") if include_time else None
         number_entities = importlib.import_module("energy_test_integration.number") if include_number else None
+        if include_switch:
+            switches = importlib.import_module("energy_test_integration.switch")
         if include_button:
             button = importlib.import_module("energy_test_integration.button")
         if include_setup:
@@ -112,6 +115,8 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
     for name in tuple(sys.modules):
         if name.startswith("energy_test_integration."):
             del sys.modules[name]
+    if include_switch:
+        return switches
     if include_button:
         return button
     if include_setup:

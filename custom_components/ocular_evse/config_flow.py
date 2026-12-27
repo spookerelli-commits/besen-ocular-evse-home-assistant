@@ -43,6 +43,7 @@ def _profile_fields(options):
     return {
         vol.Optional("solar_charger", default=options.get("solar_charger", "")): str,
         **links,
+        vol.Optional("schedule_autosave", default=options.get("schedule_autosave", False)): bool,
         vol.Required(CONF_COMPANION, default=options.get(CONF_COMPANION, False)): bool,
         source: EntitySelector(EntitySelectorConfig(domain="sensor", integration="ocpp")),
         vol.Optional(
@@ -103,7 +104,7 @@ class OcularEvseConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 data = dict(user_input)
                 data[CONF_ADDRESS] = address
-                profile_keys = (CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT,
+                profile_keys = ("schedule_autosave", CONF_COMPANION, CONF_PONG, CONF_PONG_TIMEOUT,
                                 "ocpp_control", "ocpp_transaction", "ocpp_connector",
                                 "solar_grid", "solar_ev_power", "solar_limit", "solar_charger",
                                 "solar_max", "solar_reserve", "solar_delay", "solar_voltage")
