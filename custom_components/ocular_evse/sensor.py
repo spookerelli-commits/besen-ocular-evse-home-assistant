@@ -23,7 +23,7 @@ from .const import (
 )
 from .entity import OcularEntity
 from .weekly import pong_status
-from .solar import watts
+from .solar import meter_watts, watts
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -128,7 +128,6 @@ class CompanionPower(OcularEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_extra_state_attributes = {"ocular_meter_output": True}
 
     def __init__(self, client, source, key="companion_power"):
         self.source = source
@@ -142,10 +141,30 @@ class CompanionPower(OcularEntity, SensorEntity):
             sample = self.client.offline_sample()
             return ("offline", sample.get("power") if sample else None)
         state = self.client.hass.states.get(self.source)
+        now = datetime.now(timezone.utc)
         if self._attr_translation_key == "companion_grid":
-            return self.source, watts(state, datetime.now(timezone.utc), 45)
-        value = watts(state, datetime.now(timezone.utc), 90)
-        return (self.source, value if value is not None and value >= 0 else None)
+            return self.source, watts(state, now, 45)
+        value = watts(state, now, 90)
+        if value is not None and value >= 0:
+            return self.source, value
+        # OCPP may stop reporting zero after unplugging or before a start.
+        # Only retain an actual zero. Never substitute idle for a failed meter.
+        if (self.ev and state is not None and state.last_reported < now - timedelta(seconds=90)
+                and meter_watts(state) == 0 and plan.linked()
+                and plan.value("ocpp_connector") in ("Available", "Preparing")
+                and plan.value("ocpp_transaction") == "0" and plan.value("ocpp_control") == "off"):
+            return "idle", 0.0
+        return self.source, None
+
+    @property
+    def extra_state_attributes(self):
+        attrs = {"ocular_meter_output": True}
+        if self.ev:
+            source, value = self._reading()
+            attrs["power_source"] = ("unavailable" if value is None else
+                                     "confirmed_idle" if source == "idle" else
+                                     "bluetooth" if source == "offline" else "selected_meter")
+        return attrs
 
     @property
     def available(self):
@@ -156,9 +175,13 @@ class CompanionPower(OcularEntity, SensorEntity):
         return self._reading()[1]
 
     async def async_added_to_hass(self):
+        sources = [self.source]
         if self.ev:
             self.async_on_remove(self.client.add_listener(self._refresh))
-        self.async_on_remove(async_track_state_change_event(self.hass, [self.source], self._refresh))
+            options = self.client.weekly.options
+            sources.extend(options[key] for key in ("ocpp_connector", "ocpp_transaction", "ocpp_control")
+                           if options.get(key))
+        self.async_on_remove(async_track_state_change_event(self.hass, sources, self._refresh))
         self.async_on_remove(async_track_time_interval(self.hass, self._refresh, timedelta(seconds=10)))
 
     @callback
@@ -178,6 +201,7 @@ class CompanionEnergy(CompanionPower):
         key = client.address.replace(":", "").lower()
         self._store = Store(client.hass, 1, f"ocular_evse.{key}_companion_energy")
         self._previous = None
+        self._published = None
         self._total = None
         self._pending = False
 
@@ -209,7 +233,12 @@ class CompanionEnergy(CompanionPower):
     @callback
     def _refresh(self, _event=None):
         self._sample()
-        self.async_write_ha_state()
+        # BLE callbacks can arrive many times per second. Keep sampling every
+        # change, but publish on the timer or a power/source transition.
+        reading = self._previous[:2] if self._previous else None
+        if reading != self._published or isinstance(_event, datetime):
+            self._published = reading
+            self.async_write_ha_state()
 
     def _sample(self):
         source, power = self._reading()

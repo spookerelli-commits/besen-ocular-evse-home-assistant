@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.4b1** (experimental companion, standalone by default).
+- Current source: **v0.6.4b2** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,15 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.4b2 - 2026-12-28
+
+- Retain a previously measured zero when the charger is Online, OCPP is responding, the connector is Available or Preparing, Charge Control is off and there is no transaction. An unavailable meter or stale charging reading still shows unavailable.
+- Report the EV power source in the companion sensor attributes. Idle display values never enter solar control.
+- Publish companion energy on power or source transitions and the ten-second timer. Continue sampling between updates without creating recorder entries for unrelated Bluetooth packets.
+- Update the dashboard guide with companion meter selection and energy migration advice.
+
+Standalone Bluetooth operation, scheduling rules and charging commands are unchanged. This is an experimental prerelease. Back up Home Assistant before updating.
 
 ### v0.6.4b1 - 2026-12-27
 

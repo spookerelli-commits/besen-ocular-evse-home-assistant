@@ -21,6 +21,11 @@ def in_window(week, now):
 def watts(state, now, max_age):
     if state is None or not 0 <= (now - state.last_reported).total_seconds() <= max_age:
         return None
+    return meter_watts(state)
+
+
+def meter_watts(state):
+    """Validate a power reading separately from its timestamp."""
     unit = state.attributes.get("unit_of_measurement")
     if state.attributes.get("ocular_meter_output") or unit not in ("kW", "W"):
         return None

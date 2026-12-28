@@ -27,6 +27,31 @@ in link status with the OCPP charging data. Offline charging status is
 expected to be unavailable while Online. Keep mode and Stop buttons off
 the monitoring dashboard.
 
+### Companion power and energy
+
+Under **Settings > Devices & services**, open the integration and choose
+**Configure**. Select net grid power (positive import), EV power and
+optionally solar generation. Use different W or kW sensors. Change these
+mappings between transactions.
+
+In the dashboard editor, choose **Add card > Entities**. Add **Companion
+EV power**, **Companion EV energy estimate**, **Companion net grid power**
+and, if configured, **Companion solar generation**. Use the companion
+entities so changing an input does not require editing the card. To show
+daily bars, add a **Statistics graph** for the energy estimate, choose
+**Change**, **Day** and **Bar**.
+
+The EV meter's `power_source` shows `selected_meter`, `bluetooth` or
+`confirmed_idle`. A stale zero can be retained only while Online with a
+recent pong, no active transaction, Charge Control off and an Available
+or Preparing connector. A missing source or stale nonzero reading is
+unavailable. Check the connector and transaction before interpreting a zero.
+
+If upgrading from standalone Bluetooth, review the individual devices in
+Energy. Keep one active source per charging period. Do not add the
+estimate alongside an OCPP or circuit meter recording the same usage.
+The estimate starts at first use and does not reconstruct past sessions.
+
 ### Weekly editor
 
 Create a single Entities card using the Repeated charging device. Add

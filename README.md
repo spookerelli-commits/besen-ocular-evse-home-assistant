@@ -98,7 +98,11 @@ For dashboard cards, select **Companion net grid power**, **Companion EV power**
 and optionally **Companion solar generation**. Their identities stay the same
 when you replace the inputs. Existing cards linked directly to a source
 still need to be changed once. Grid readings expire after 45 seconds and
-Online EV and generation readings after 90 seconds.
+Online EV and generation readings after 90 seconds. With a recent OCPP
+pong, confirmed Online mode, no transaction and Charge Control off, an
+Available or Preparing connector can retain a previous zero. The EV power
+attribute `power_source` identifies this as `confirmed_idle`. The solar
+controller still checks the actual source meter independently.
 
 For **Energy > Individual devices**, use one of these approaches.
 
@@ -444,7 +448,7 @@ It includes consumption bars, live values, schedule drafts and diagnostics.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.4b1**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.4b2**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,
