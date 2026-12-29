@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import bluetooth
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 
@@ -92,6 +93,8 @@ async def async_setup_entry(
     if client.companion:
         async_add_entities([
             *companion_meters(client, entry.options),
+            *(CompanionSummary(client, key) for key in (
+                "charging_status", "next_scheduled_charge", "configuration_health")),
             StartPolicy(client), OfflineOutput(client), WeekStatus(client),
             ChargerMode(client),
             OcppReports(
@@ -370,6 +373,125 @@ class OcppReports(CompanionDiagnostic):
         if not self._source:
             return "unconfigured"
         return pong_status(self.hass, self._source, self._timeout_ms, self._started)
+
+
+def next_start(week, now):
+    """Return the next enabled wall-clock start, including next week."""
+    for offset in range(8):
+        day = now + timedelta(days=offset)
+        if not week:
+            return None
+        enabled, minute, _ = week[day.weekday()]
+        candidate = day.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+        if (enabled and candidate.timestamp() > now.timestamp()
+                and datetime.fromtimestamp(candidate.timestamp(), now.tzinfo) == candidate):
+            return candidate
+    return None
+
+
+def charging_status(client):
+    plan = client.weekly
+    if client.offline_confirmed():
+        sample = client.offline_sample()
+        if not sample:
+            return "Waiting for Bluetooth telemetry"
+        return "Charging offline" if sample["power"] > 1 else "Offline idle"
+    if not plan.online():
+        return "Waiting for charger mode"
+    if not plan.linked():
+        return "Configure OCPP entities"
+    if not plan.recent():
+        return "OCPP connection lost"
+    connector = plan.value("ocpp_connector")
+    run = plan.data.get("run")
+    if connector == "Available":
+        return "Waiting for vehicle"
+    if connector == "SuspendedEV":
+        return "Suspended by vehicle"
+    if connector == "Charging":
+        if not run or run.get("id") != plan.value("ocpp_transaction"):
+            return "Charging via OCPP"
+        if not run.get("solar") or plan.solar.reason == "Overnight":
+            return "Charging on overnight schedule"
+        if plan.solar.reason in ("Solar", "Solar start"):
+            return "Charging from solar"
+        return "Charging via OCPP"
+    if connector not in ("Preparing", "SuspendedEVSE"):
+        return {"Faulted": "Charger fault", "Finishing": "Finishing charge"}.get(
+            connector, "Check connector status")
+    if not plan.solar.enabled:
+        if connector == "SuspendedEVSE":
+            return "Suspended by charger"
+        return "Waiting for overnight schedule" if any(
+            row[0] for row in plan.week or ()) else "Ready to charge"
+    reason = plan.solar.reason
+    if reason == "Insufficient surplus":
+        return ("Suspended - insufficient solar" if connector == "SuspendedEVSE"
+                else "Waiting for sufficient solar")
+    return {"Qualifying surplus": "Solar available - qualifying surplus",
+            "Outside windows": "Waiting for scheduled window",
+            "Overnight": "Waiting for overnight charging",
+            "Solar": "Waiting for solar charging"}.get(reason, reason)
+
+
+def configuration_health(client):
+    plan = client.weekly
+    if client.offline_confirmed():
+        return "Offline mode - OCPP scheduling inactive"
+    if not plan.online():
+        return "Check Bluetooth connection and charger mode"
+    if not plan.linked():
+        return "Select OCPP entities in Configure"
+    if not plan.recent():
+        return "Check OCPP connection and pong sensor"
+    for key, label in (("ocpp_connector", "connector"), ("ocpp_transaction", "transaction"),
+                       ("ocpp_control", "charge control")):
+        if plan.value(key) in ("unknown", "unavailable"):
+            return f"Check OCPP {label} entity"
+    if plan.solar.enabled and not plan.solar.linked():
+        return "Complete solar setup in Configure"
+    now = datetime.now(timezone.utc)
+    readings = {}
+    for key, name in (("solar_grid", "Grid"), ("solar_ev_power", "EV"), ("solar_generation", "Solar")):
+        if not plan.options.get(key):
+            continue
+        state = client.hass.states.get(plan.options[key])
+        if state is None or state.state in ("unknown", "unavailable"):
+            return f"{name} meter unavailable - check Energy meters"
+        if key == "solar_ev_power" and plan.value("ocpp_connector") != "Charging":
+            continue
+        value = watts(state, now, 45 if key == "solar_grid" else 90)
+        if value is None:
+            return f"{name} meter stale or invalid - check W or kW"
+        if key != "solar_grid" and value < 0:
+            return f"Check {name} meter sign"
+        readings[key] = value
+    if ("solar_grid" in readings and "solar_generation" in readings
+            and -readings["solar_grid"] > readings["solar_generation"] + 500):
+        return "Export exceeds solar - check grid sign or other generation"
+    return "Ready"
+
+
+class CompanionSummary(CompanionDiagnostic):
+    def __init__(self, client, key):
+        super().__init__(client, key)
+        self._attr_translation_key = key
+        if key != "configuration_health":
+            self._attr_entity_category = None
+        if key == "next_scheduled_charge":
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        if self._attr_translation_key == "charging_status":
+            return charging_status(self.client)
+        if self._attr_translation_key == "configuration_health":
+            return configuration_health(self.client)
+        return next_start(self.client.weekly.week, dt_util.now())
 
 
 class WeekStatus(LiveCompanionDiagnostic):

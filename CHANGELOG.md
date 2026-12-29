@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.4b2** (experimental companion, standalone by default).
+- Current source: **v0.6.4** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,17 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.4 - 2026-12-29
+
+Stable update for standalone Bluetooth users. OCPP companion and single-phase surplus solar remain opt-in and experimental.
+
+- Choose a profile first. Guided setup checks Bluetooth visibility, suggests OCPP entities and reviews the connection before saving.
+- Edit one of six configuration sections at a time. Existing settings and entity identifiers are retained. Conflicting OCPP devices and connection changes during a managed transaction are blocked.
+- Add companion Charging status, Next scheduled charge and Configuration health, plus a five-view dashboard example.
+- Includes the shared weekly schedule, optional immediate saving, all-day solar, companion power and estimated energy tracking from the prereleases.
+
+Back up Home Assistant and update in place. Leave the existing entry installed. No dashboard is installed automatically. Before changing profiles, unplug the vehicle, review automations and check Energy sources to avoid double counting. See the README for setup and limitations.
 
 ### v0.6.4b2 - 2026-12-28
 

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 368" role="img" aria-label="Illustrative charging dashboard comparison"><rect width="940" height="368" rx="20" fill="#101c2b"/>
+<rect x="24" y="24" width="436" height="288" rx="15" fill="#1b3046"/>
+<text x="48" y="62" font-size="21" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="start">Standalone Bluetooth</text>
+<text x="48" y="117" font-size="37" font-family="Arial,sans-serif" fill="#62d6f8" text-anchor="start">3.68 kW</text>
+<text x="48" y="148" font-size="17" font-family="Arial,sans-serif" fill="#62d6f8" text-anchor="start">Charging</text>
+<path d="M48 167h388" stroke="#355069"/>
+<text x="48" y="194" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Current limit</text>
+<text x="436" y="194" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">16 A</text>
+<path d="M48 211h388" stroke="#355069"/>
+<text x="48" y="238" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Session energy</text>
+<text x="436" y="238" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">8.42 kWh</text>
+<path d="M48 255h388" stroke="#355069"/>
+<text x="48" y="282" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Bluetooth</text>
+<text x="436" y="282" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">Connected</text>
+<rect x="480" y="24" width="436" height="288" rx="15" fill="#1b3046"/>
+<text x="504" y="62" font-size="21" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="start">OCPP companion</text>
+<text x="504" y="117" font-size="37" font-family="Arial,sans-serif" fill="#6fe4bb" text-anchor="start">2.30 kW</text>
+<text x="504" y="148" font-size="17" font-family="Arial,sans-serif" fill="#6fe4bb" text-anchor="start">Charging from solar</text>
+<path d="M504 167h388" stroke="#355069"/>
+<text x="504" y="194" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Grid power</text>
+<text x="892" y="194" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">-320 W</text>
+<path d="M504 211h388" stroke="#355069"/>
+<text x="504" y="238" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Session limit</text>
+<text x="892" y="238" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">10 A</text>
+<path d="M504 255h388" stroke="#355069"/>
+<text x="504" y="282" font-size="16" font-family="Arial,sans-serif" fill="#b5cadd" text-anchor="start">Next weekly start</text>
+<text x="892" y="282" font-size="17" font-family="Arial,sans-serif" fill="#deebf6" text-anchor="end">Tomorrow, 00:00</text>
+<text x="470" y="345" font-size="15" font-family="Arial,sans-serif" fill="#a7bcd2" text-anchor="middle">Dashboard examples with sample readings</text>
+</svg>

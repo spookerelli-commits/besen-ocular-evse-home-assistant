@@ -9,8 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTITY = re.compile(r"(?:sensor|binary_sensor|switch|number|time|button|event)\.evse_[a-z0-9_]+")
 
 
-def render_dashboard(mapping: dict[str, str]) -> dict:
-    source = (ROOT / "examples/evse-dashboard.yaml").read_text(encoding="utf-8")
+def render_dashboard(mapping: dict[str, str], *, companion=False) -> dict:
+    filename = "companion-dashboard.yaml" if companion else "evse-dashboard.yaml"
+    source = (ROOT / "examples" / filename).read_text(encoding="utf-8")
     expected = set(ENTITY.findall(source))
     if not isinstance(mapping, dict) or set(mapping) != expected:
         raise ValueError("Entity map must contain exactly the keys in the distributed example map")
@@ -29,10 +30,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--map", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--companion", action="store_true", help="Use the five-view OCPP companion example")
     args = parser.parse_args()
     try:
         mapping = json.loads(args.map.read_text(encoding="utf-8"))
-        dashboard = render_dashboard(mapping)
+        dashboard = render_dashboard(mapping, companion=args.companion)
         # Never silently replace a user's existing dashboard or configuration.
         with args.output.open("x", encoding="utf-8") as output:
             json.dump(dashboard, output, indent=2, ensure_ascii=False)

@@ -73,6 +73,21 @@ class SolarTests(unittest.IsolatedAsyncioTestCase):
             "number", "set_value", {"entity_id": "number.test_session_current_limit", "value": amps}, blocking=True)
         self.calls.reset_mock()
 
+    async def test_summary_distinguishes_charging_pause_and_invalid_meter(self):
+        self.now = datetime.now(timezone.utc)
+        self.assertEqual(SENSOR.configuration_health(self.client), "Ready")
+        await self.begin()
+        self.assertEqual(SENSOR.charging_status(self.client), "Charging from solar")
+        self.values.update(connector="SuspendedEV")
+        self.assertEqual(SENSOR.charging_status(self.client), "Suspended by vehicle")
+        self.values.update(grid="unavailable")
+        self.assertIn("Grid meter unavailable", SENSOR.configuration_health(self.client))
+
+    async def test_next_start_skips_disabled_days_and_wraps_week(self):
+        week = [(True, 0, 359)] + [(False, 0, 359)] * 6
+        self.assertEqual(SENSOR.next_start(week, self.base), self.base.replace(hour=0) + timedelta(days=7))
+        self.assertIsNone(SENSOR.next_start([], self.base))
+
     async def test_preparing_waits_for_continuous_export(self):
         for i in range(0, 60, 10):
             self.values["grid"] = "120" if i == 20 else "-2000"

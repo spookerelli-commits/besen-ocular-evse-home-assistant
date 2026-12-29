@@ -71,6 +71,24 @@ class DashboardExampleTests(unittest.TestCase):
         identity = {key: key for key in self.mapping}
         self.assertEqual(RENDER.render_dashboard(identity)["title"], "BESEN / Ocular EVSE")
 
+    def test_companion_example_renders_all_views_and_confirms_actions(self):
+        mapping = json.loads((ROOT / "examples/companion-entity-map.json").read_text())
+        actual = {k: k.replace(".evse_", ".demo_") for k in mapping}
+        views = RENDER.render_dashboard(actual, companion=True)["views"]
+        self.assertEqual([v["title"] for v in views],
+                         ["Charging", "Energy", "Solar", "Schedules", "Diagnostics"])
+        self.assertFalse(RENDER.ENTITY.findall(json.dumps(views)))
+        self.assertNotIn("custom:", json.dumps(views))
+        for i in (0, 3):
+            for card in views[i]["cards"][1]["cards"]:
+                self.assertIn("confirmation", card["tap_action"])
+        self.assertEqual(views[1]["cards"][1]["stat_types"], ["change"])
+        labels = json.loads((ROOT / "custom_components/ocular_evse/strings.json").read_text())["entity"]
+        for placeholder in mapping:
+            domain, key = placeholder.split(".evse_")
+            if not key.startswith("ocpp_"):
+                self.assertIn(key, labels[domain])
+
     def test_cli_writes_only_new_file_and_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

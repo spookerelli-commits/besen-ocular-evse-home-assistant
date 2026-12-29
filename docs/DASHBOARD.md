@@ -8,6 +8,40 @@ change an existing Home Assistant installation.
 
 ## OCPP companion
 
+### Import the five-view example
+
+Use [the dashboard](../examples/companion-dashboard.yaml) with
+[its entity map](../examples/companion-entity-map.json). Keep your filled
+map and rendered output outside the repository. Replace empty strings with
+your own entity IDs, keeping the keys intact. The placeholder suffixes
+match the integration keys. For `ocpp_` entries select Charge Control,
+Connector Status, Current Import, Session Current Limit, Energy Session
+and Version Firmware from the separate OCPP integration. Enable diagnostic
+entities if required. Use the same device throughout.
+
+```sh
+python tools/render_dashboard.py --companion --map /private/map.json --output /private/dashboard.yaml
+```
+
+In **Settings > Dashboards**, create an empty dashboard. Open it, choose
+**Edit dashboard > Raw configuration editor** and paste the rendered file.
+Save and review the cards. If generation or firmware is unavailable, remove
+its rows from the example before mapping and remove its map key too.
+Remove Apply and Discard if immediate saving is enabled. Manual control
+buttons require confirmation. A manual start can bypass solar limits.
+
+### Reading the status cards
+
+**Charging status** describes the observed connector and scheduler state.
+**Next scheduled charge** is the next enabled weekly start in HA local time.
+It excludes unpredictable solar starts and cannot guarantee vehicle readiness
+or that an Offline schedule has been written. An empty week shows unknown.
+**Configuration health** flags link and meter issues. Export above reported
+PV can also be caused by batteries, other generation or reporting delays.
+Confirm grid polarity against a known import before adjusting the source.
+
+### Build with the GUI
+
 For the experimental profile, create a separate view. In dashboard edit
 mode add a view called **Charger links**. Choose **Add card** and select
 **Entities**. Turn off the header toggle. Add these rows by entity name

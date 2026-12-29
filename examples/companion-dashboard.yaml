@@ -1,0 +1,293 @@
+{
+  "title": "EV charging",
+  "views": [
+    {
+      "title": "Charging",
+      "path": "charging",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "Charging now",
+          "show_header_toggle": false,
+          "entities": [
+            "sensor.evse_charging_status",
+            "sensor.evse_next_scheduled_charge",
+            "sensor.evse_companion_power",
+            "sensor.evse_ocpp_connector",
+            "sensor.evse_ocpp_current",
+            {
+              "entity": "number.evse_ocpp_session_limit",
+              "type": "simple-entity",
+              "name": "Session limit"
+            }
+          ]
+        },
+        {
+          "type": "horizontal-stack",
+          "cards": [
+            {
+              "type": "button",
+              "entity": "switch.evse_ocpp_control",
+              "name": "Start manually",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_on",
+                "target": {
+                  "entity_id": "switch.evse_ocpp_control"
+                },
+                "confirmation": {
+                  "text": "Start manually?"
+                }
+              }
+            },
+            {
+              "type": "button",
+              "entity": "switch.evse_ocpp_control",
+              "name": "End transaction",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "switch.turn_off",
+                "target": {
+                  "entity_id": "switch.evse_ocpp_control"
+                },
+                "confirmation": {
+                  "text": "End transaction?"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "markdown",
+          "content": "Manual starts bypass solar scheduling. Ending a transaction may require reconnecting the vehicle."
+        }
+      ]
+    },
+    {
+      "title": "Energy",
+      "path": "energy",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "Energy",
+          "show_header_toggle": false,
+          "entities": [
+            "sensor.evse_ocpp_session_energy",
+            "sensor.evse_companion_energy"
+          ]
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Daily EV energy estimate",
+          "entities": [
+            "sensor.evse_companion_energy"
+          ],
+          "stat_types": [
+            "change"
+          ],
+          "chart_type": "bar",
+          "period": "day",
+          "days_to_show": 14
+        },
+        {
+          "type": "history-graph",
+          "hours_to_show": 24,
+          "entities": [
+            "sensor.evse_companion_power"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Solar",
+      "path": "solar",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "Surplus solar",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_surplus_solar",
+            "sensor.evse_companion_grid",
+            "sensor.evse_companion_generation",
+            "sensor.evse_companion_power",
+            "sensor.evse_weekly_schedule",
+            {
+              "type": "attribute",
+              "entity": "sensor.evse_weekly_schedule",
+              "attribute": "surplus_w",
+              "name": "Estimated surplus (W)"
+            },
+            {
+              "type": "attribute",
+              "entity": "sensor.evse_weekly_schedule",
+              "attribute": "target_a",
+              "name": "Requested current (A)"
+            }
+          ]
+        },
+        {
+          "type": "history-graph",
+          "hours_to_show": 24,
+          "entities": [
+            "sensor.evse_companion_grid",
+            "sensor.evse_companion_generation",
+            "sensor.evse_companion_power"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Schedules",
+      "path": "schedules",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "Weekly schedule",
+          "show_header_toggle": false,
+          "entities": [
+            "sensor.evse_weekly_schedule",
+            "sensor.evse_schedule_draft",
+            "time.evse_schedule_start",
+            "time.evse_schedule_stop"
+          ]
+        },
+        {
+          "type": "horizontal-stack",
+          "cards": [
+            {
+              "type": "button",
+              "entity": "button.evse_apply_week",
+              "name": "Apply weekly schedule",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_apply_week"
+                },
+                "confirmation": {
+                  "text": "Apply weekly schedule?"
+                }
+              }
+            },
+            {
+              "type": "button",
+              "entity": "button.evse_discard_week",
+              "name": "Discard weekly edits",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.evse_discard_week"
+                },
+                "confirmation": {
+                  "text": "Discard weekly edits?"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Monday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_0",
+            "time.evse_schedule_day_0_start",
+            "time.evse_schedule_day_0_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Tuesday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_1",
+            "time.evse_schedule_day_1_start",
+            "time.evse_schedule_day_1_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Wednesday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_2",
+            "time.evse_schedule_day_2_start",
+            "time.evse_schedule_day_2_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Thursday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_3",
+            "time.evse_schedule_day_3_start",
+            "time.evse_schedule_day_3_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Friday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_4",
+            "time.evse_schedule_day_4_start",
+            "time.evse_schedule_day_4_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Saturday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_5",
+            "time.evse_schedule_day_5_start",
+            "time.evse_schedule_day_5_stop"
+          ]
+        },
+        {
+          "type": "entities",
+          "title": "Sunday",
+          "show_header_toggle": false,
+          "entities": [
+            "switch.evse_schedule_day_6",
+            "time.evse_schedule_day_6_start",
+            "time.evse_schedule_day_6_stop"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Diagnostics",
+      "path": "diagnostics",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "Connection",
+          "show_header_toggle": false,
+          "entities": [
+            "sensor.evse_configuration_health",
+            "binary_sensor.evse_bluetooth_connected",
+            "sensor.evse_charger_mode",
+            "sensor.evse_ocpp_reports",
+            "sensor.evse_integration_health",
+            "sensor.evse_reconnect_count",
+            "sensor.evse_last_clock_sync",
+            "sensor.evse_ocpp_firmware"
+          ]
+        },
+        {
+          "type": "history-graph",
+          "hours_to_show": 24,
+          "entities": [
+            "binary_sensor.evse_bluetooth_connected",
+            "sensor.evse_ocpp_reports",
+            "sensor.evse_charger_mode"
+          ]
+        }
+      ]
+    }
+  ]
+}

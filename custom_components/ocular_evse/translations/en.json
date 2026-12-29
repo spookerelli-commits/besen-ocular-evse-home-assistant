@@ -3,65 +3,140 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to BESEN / Ocular EVSE",
-        "description": "Enter the six-character PIN used by EVSEMaster. The PIN remains in Home Assistant.",
+        "title": "Operating mode",
+        "description": "Leave off for standalone Bluetooth (recommended). Enable for the experimental companion if you already use the separate OCPP integration.",
         "data": {
-          "schedule_autosave": "Save each companion schedule edit immediately",
-          "ocpp_companion": "OCPP companion (clock sync on Offline transition, no Bluetooth start)",
-          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
-          "ocpp_control": "OCPP Charge Control switch (optional)",
-          "ocpp_transaction": "OCPP Transaction ID sensor (optional)",
-          "ocpp_connector": "OCPP Connector Status sensor (optional)",
-          "solar_charger": "OCPP charger ID for limited starts (optional)",
-          "solar_grid": "Net grid power (W or kW, positive import)",
-          "solar_ev_power": "EV power from OCPP or a dedicated circuit meter (W or kW)",
-          "solar_generation": "Solar generation (optional, W or kW, display only)",
-          "solar_limit": "OCPP Session Current Limit (A, not station maximum)",
-          "solar_reserve": "Export reserve (W)",
-          "solar_delay": "Continuous surplus before start or resume (seconds)",
-          "solar_max": "Maximum scheduled current in solar mode (A)",
-          "solar_voltage": "Nominal single-phase voltage (V)",
-          "ocpp_pong": "OCPP latency pong sensor (optional)",
+          "ocpp_companion": "Use OCPP companion"
+        }
+      },
+      "connection": {
+        "title": "Connect your charger",
+        "description": "Confirm the Bluetooth address and enter the six-character EVSEMaster PIN. Close phone apps using this charger.",
+        "data": {
           "address": "Bluetooth address",
           "pin": "EVSEMaster PIN",
           "user_id": "Charging record user ID"
         }
+      },
+      "ocpp": {
+        "title": "Choose your OCPP charger",
+        "description": "Select its Latency Pong sensor to suggest matching entities. Skip for diagnostics only. OCPP must already be configured.",
+        "data": {
+          "ocpp_pong": "OCPP latency pong sensor (optional)"
+        }
+      },
+      "links": {
+        "title": "Check suggested controls",
+        "description": "Verify each suggestion against the same charger. Leave controls blank for monitoring only. Solar and energy meters can also be set up later.",
+        "data": {
+          "ocpp_control": "OCPP Charge Control switch (optional)",
+          "ocpp_transaction": "OCPP Transaction ID sensor (optional)",
+          "ocpp_connector": "OCPP Connector Status sensor (optional)",
+          "schedule_autosave": "Save each companion schedule edit immediately",
+          "setup_solar": "Configure solar and energy meters now"
+        }
+      },
+      "solar": {
+        "title": "Solar charging",
+        "description": "Use the Session Current Limit for this charger. The maximum also applies overnight with solar enabled. Saving these settings does not enable solar. Use the Surplus solar charging switch after checking the grid sign.",
+        "data": {
+          "solar_grid": "Net grid power (W or kW, positive import)",
+          "solar_ev_power": "EV power from OCPP or a dedicated circuit meter (W or kW)",
+          "solar_generation": "Solar generation (optional, W or kW, display only)",
+          "solar_charger": "OCPP charger ID for limited starts (optional)",
+          "solar_limit": "OCPP Session Current Limit (A, not station maximum)",
+          "solar_reserve": "Export reserve (W)",
+          "solar_delay": "Continuous surplus before start or resume (seconds)",
+          "solar_max": "Maximum scheduled current including overnight (A)"
+        }
+      },
+      "review": {
+        "title": "Review connection",
+        "description": "{summary} Authentication is checked after saving. Verify Bluetooth connected in Diagnostics. Standalone uses Total energy. In companion mode use a dedicated meter or Companion EV energy estimate in Energy. Keep earlier history and avoid double counting."
       }
     },
     "error": {
       "invalid_meter": "Select a source meter in W or kW, not a companion output.",
       "duplicate_meter": "Select a different meter for each input.",
       "ascii_only": "PIN and user ID must use ASCII characters only",
-      "invalid_address": "Enter a Bluetooth address as six pairs separated by colons"
+      "invalid_address": "Enter a Bluetooth address as six pairs separated by colons",
+      "mixed_devices": "Choose OCPP entities belonging to one charger. Clear conflicting links before changing chargers.",
+      "wrong_limit": "Choose the OCPP number ending in _session_current_limit."
     },
-    "abort": {"already_configured": "This charger is already configured"}
+    "abort": {
+      "already_configured": "This charger is already configured"
+    }
   },
   "options": {
     "error": {
       "invalid_meter": "Select a source meter in W or kW, not a companion output.",
-      "duplicate_meter": "Select a different meter for each input."
+      "duplicate_meter": "Select a different meter for each input.",
+      "mixed_devices": "Choose OCPP entities belonging to one charger. Clear conflicting links before changing chargers.",
+      "wrong_limit": "Choose the OCPP number ending in _session_current_limit.",
+      "active_session": "Wait until the managed charging transaction ends before changing these connections."
     },
     "step": {
       "init": {
-        "title": "OCPP companion",
-        "description": "Enable to leave charging to OCPP. Choose this charger's Latency Pong sensor for link monitoring. Clearing the checkbox restores standalone Bluetooth controls and automatic clock sync on reload.",
+        "title": "Configure BESEN / Ocular EVSE",
+        "menu_options": {
+          "profile": "Operating mode",
+          "charger": "Charger connection",
+          "meters": "Energy meters",
+          "solar": "Solar charging",
+          "scheduling": "Scheduling",
+          "advanced": "Advanced"
+        }
+      },
+      "profile": {
+        "title": "Operating mode",
+        "description": "Leave off for standalone Bluetooth. Enable only for a separate OCPP installation. Unplug the vehicle before changing profiles. Switching profiles can affect automations and Energy sources.",
         "data": {
-          "schedule_autosave": "Save each companion schedule edit immediately",
-          "ocpp_companion": "OCPP companion",
-          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)",
+          "ocpp_companion": "Use OCPP companion"
+        }
+      },
+      "charger": {
+        "title": "Charger connection",
+        "description": "Select entities from the same OCPP device. Verify Bluetooth connected and OCPP pong reports under Diagnostics. Leave blank for Bluetooth diagnostics only.",
+        "data": {
+          "ocpp_pong": "OCPP latency pong sensor (optional)",
           "ocpp_control": "OCPP Charge Control switch (optional)",
           "ocpp_transaction": "OCPP Transaction ID sensor (optional)",
-          "ocpp_connector": "OCPP Connector Status sensor (optional)",
-          "solar_charger": "OCPP charger ID for limited starts (optional)",
+          "ocpp_connector": "OCPP Connector Status sensor (optional)"
+        }
+      },
+      "meters": {
+        "title": "Energy meters",
+        "description": "Choose distinct W or kW meters. Grid power must include the EV and be negative on export. Use the companion estimate or a dedicated cumulative meter in Energy. Avoid overlapping sources.",
+        "data": {
           "solar_grid": "Net grid power (W or kW, positive import)",
           "solar_ev_power": "EV power from OCPP or a dedicated circuit meter (W or kW)",
-          "solar_generation": "Solar generation (optional, W or kW, display only)",
+          "solar_generation": "Solar generation (optional, W or kW, display only)"
+        }
+      },
+      "solar": {
+        "title": "Solar charging",
+        "description": "Use the Session Current Limit for this charger. The maximum also applies overnight with solar enabled. Saving these settings does not enable solar. Use the Surplus solar charging switch after checking the grid sign.",
+        "data": {
+          "solar_charger": "OCPP charger ID for limited starts (optional)",
           "solar_limit": "OCPP Session Current Limit (A, not station maximum)",
           "solar_reserve": "Export reserve (W)",
           "solar_delay": "Continuous surplus before start or resume (seconds)",
-          "solar_max": "Maximum scheduled current in solar mode (A)",
+          "solar_max": "Maximum scheduled current including overnight (A)"
+        }
+      },
+      "scheduling": {
+        "title": "Scheduling",
+        "description": "With immediate saving enabled, each valid edit takes effect straight away. Otherwise use Apply weekly schedule.",
+        "data": {
+          "schedule_autosave": "Save each companion schedule edit immediately"
+        }
+      },
+      "advanced": {
+        "title": "Advanced",
+        "description": "Adjust only when required. Voltage is used for single-phase solar estimates.",
+        "data": {
           "solar_voltage": "Nominal single-phase voltage (V)",
-          "ocpp_pong": "OCPP latency pong sensor (optional)"
+          "ocpp_pong_timeout": "OCPP WebSocket ping timeout (seconds)"
         }
       }
     }
@@ -150,6 +225,9 @@
     },
     "sensor": {
       "companion_grid": {"name": "Companion net grid power"},
+      "charging_status": {"name": "Charging status"},
+      "next_scheduled_charge": {"name": "Next scheduled charge"},
+      "configuration_health": {"name": "Configuration health"},
       "companion_power": {"name": "Companion EV power"},
       "companion_energy": {"name": "Companion EV energy estimate"},
       "companion_generation": {"name": "Companion solar generation"},

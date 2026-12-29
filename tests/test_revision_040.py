@@ -141,6 +141,18 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
             def __init_subclass__(cls, **kwargs):
                 super().__init_subclass__()
 
+        modules["homeassistant.components"] = SimpleNamespace(bluetooth=Mock())
+        registry = Mock(entities={})
+        registry.async_get.return_value = None
+        modules["homeassistant.helpers"] = SimpleNamespace(
+            entity_registry=SimpleNamespace(async_get=lambda _: registry))
+        vol = modules["voluptuous"]
+        class Schema(dict):
+            def extend(self, values):
+                return Schema({**self, **values})
+        vol.Schema = Schema
+        vol.Required = vol.Optional = lambda key, **kwargs: Mock(schema=key)
+        vol.All = vol.Coerce = vol.Range = vol.Length = Mock()
         config = modules["homeassistant.config_entries"]
         config.ConfigFlow = Flow
         config.OptionsFlowWithReload = Flow
@@ -170,14 +182,57 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
                    "solar_generation": "sensor.pv",
                    "solar_ev_power": "sensor.power", "solar_limit": "number.test_session_current_limit",
                    "solar_max": 16, "solar_reserve": 150, "solar_delay": 60, "solar_voltage": 230}
-        result = await flow.async_step_user({
-            "address": "02:00:00:00:00:ab", "pin": "000000", **profile,
-        })
+        flow.hass = Mock()
+        flow.hass.states.get.return_value = None
+        flow.async_show_form = lambda **kw: kw
+        self.assertEqual((await flow.async_step_user())["step_id"], "user")
+        await flow.async_step_user({"ocpp_companion": True})
+        await flow.async_step_connection({"address": "02:00:00:00:00:ab", "pin": "000000"})
+        await flow.async_step_ocpp({"ocpp_pong": profile["ocpp_pong"]})
+        await flow.async_step_links(dict(profile, setup_solar=True))
+        review = await flow.async_step_solar(profile)
+        self.assertEqual(review["step_id"], "review")
+        result = await flow.async_step_review({})
+        advanced = {k: profile.pop(k) for k in module.GROUPS["advanced"]}
         self.assertEqual(result["options"], profile)
         self.assertTrue(profile.keys().isdisjoint(result["data"]))
         options = flow.async_get_options_flow(None)
         options.async_create_entry = flow.async_create_entry
-        self.assertEqual((await options.async_step_init(profile))["data"], profile)
+        options.hass = flow.hass
+        options.config_entry = SimpleNamespace(options=profile)
+        options.async_show_menu = lambda **kw: kw
+        self.assertEqual((await options.async_step_init())["menu_options"], list(module.GROUPS))
+        self.assertEqual((await options.async_step_advanced(advanced))["data"], {**profile, **advanced})
+
+    async def test_upgrade_preserves_other_options_and_blocks_active_remap(self):
+        m = self.load_flow()
+        flow = m.OcularOptionsFlow()
+        old = {"ocpp_companion": True, "solar_grid": "sensor.old", "future_option": 7}
+        flow.config_entry = SimpleNamespace(options=old)
+        flow.hass = Mock()
+        flow.hass.states.get.return_value = None
+        flow.async_create_entry = flow.async_show_form = lambda **kw: kw
+        self.assertEqual((await flow.async_step_scheduling({"schedule_autosave": True}))["data"],
+                         dict(old, schedule_autosave=True))
+        self.assertEqual((await flow.async_step_meters({}))["data"],
+                         {"ocpp_companion": True, "future_option": 7})
+        flow.config_entry.runtime_data = Mock()
+        flow.config_entry.runtime_data.weekly.data = {"run": {"id": "7"}}
+        result = await flow.async_step_meters({"solar_grid": "sensor.new"})
+        self.assertEqual(result["errors"], {"base": "active_session"})
+
+    def test_registry_suggestions_only_for_one_charger(self):
+        m = self.load_flow()
+        reg = m.er.async_get(None)
+        for i in ("a", "b"):
+            for suffix in ("latency_pong", "transaction_id"):
+                key = f"sensor.{i}_{suffix}"
+                reg.entities[key] = SimpleNamespace(entity_id=key, platform="ocpp", device_id=i, disabled_by=None)
+        reg.async_get.side_effect = reg.entities.get
+        self.assertEqual(m._suggest(reg), {})
+        self.assertEqual(m._suggest(reg, "sensor.a_latency_pong")["ocpp_transaction"], "sensor.a_transaction_id")
+        self.assertEqual(m._link_errors(reg, {"ocpp_pong": "sensor.a_latency_pong",
+                         "ocpp_transaction": "sensor.b_transaction_id"}), {"base": "mixed_devices"})
 
     async def test_invalid_manual_address_never_creates_an_entry(self):
         module = self.load_flow()
@@ -185,7 +240,7 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         flow.async_create_entry = Mock()
         flow.async_show_form = Mock(side_effect=lambda **data: data)
         with patch.object(module, "_schema"):
-            result = await flow.async_step_user({"address": "invalid", "pin": "000000"})
+            result = await flow.async_step_connection({"address": "invalid", "pin": "000000"})
         self.assertEqual(result["errors"], {"address": "invalid_address"})
         flow.async_create_entry.assert_not_called()
 
@@ -195,7 +250,12 @@ class ConfigInputTests(unittest.IsolatedAsyncioTestCase):
         flow.async_set_unique_id = AsyncMock()
         flow._abort_if_unique_id_configured = Mock()
         flow.async_create_entry = Mock(side_effect=lambda **data: data)
-        result = await flow.async_step_user({"address": " 02:00:00:00:00:ab ", "pin": "000000"})
+        flow.async_show_form = lambda **kw: kw
+        flow.hass = Mock()
+        await flow.async_step_user({"ocpp_companion": False})
+        review = await flow.async_step_connection({"address": " 02:00:00:00:00:ab ", "pin": "000000"})
+        self.assertEqual(review["step_id"], "review")
         flow.async_set_unique_id.assert_awaited_once_with("02:00:00:00:00:AB")
         flow._abort_if_unique_id_configured.assert_called_once()
+        result = await flow.async_step_review({})
         self.assertEqual(result["data"]["address"], "02:00:00:00:00:AB")

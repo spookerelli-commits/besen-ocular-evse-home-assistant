@@ -5,6 +5,33 @@ the Australian Ocular LTE Plus. It uses Home Assistant's Bluetooth layer and
 works through a local adapter or ESPHome Bluetooth proxy without MQTT or proxy
 firmware changes.
 
+## Quick start
+
+1. [Install the integration](#installation), close EVSEMaster and open the
+   discovered charger under **Settings > Devices & services**.
+2. For Bluetooth alone leave **Use OCPP companion** off. Confirm the address
+   and PIN. The review checks Bluetooth visibility. Authentication happens
+   after saving. Verify **Bluetooth connected** on the Diagnostics device.
+3. For [OCPP companion](#experimental-ocpp-companion), set up OCPP first.
+   Pick the charger's Latency Pong sensor and check the suggested controls.
+   Suggestions require one identifiable OCPP device and standard entity names.
+   Choose meters if needed. Solar control remains off until explicitly enabled.
+4. Choose a [dashboard example](docs/DASHBOARD.md). Add EV consumption to
+   Energy once. Select Total energy for standalone or see
+   [companion metering](#choosing-meters-and-tracking-ev-energy).
+
+![Illustrative standalone and companion dashboard cards with sample readings](docs/dashboard-preview.svg)
+
+## Upgrading from v0.4.1 or a prerelease
+
+Back up Home Assistant, update the existing installation in place and restart
+when prompted. Keep the config entry. Existing standalone users stay on
+Bluetooth. Existing companion users retain mappings and saved schedules.
+No new profile, automation, Energy source or dashboard is enabled by upgrading.
+Review **Configure** one section at a time. Each save reloads the integration.
+Make changes between transactions. To switch to a different OCPP device,
+clear dependent OCPP meter and limit links before changing charger links.
+
 ## Choose a charging profile
 
 | Profile | Who controls charging? | What this integration provides |
@@ -26,11 +53,10 @@ Before switching profiles, unplug the vehicle and review any automations
 that use standalone entities. Standalone start and current controls are unavailable in companion
 mode. The weekday and time entities are shared.
 
-1. For a new entry select **OCPP companion** during setup. For an existing
-   entry open **Settings → Devices & services → BESEN / Ocular EVSE → Configure**.
-   Choose the same charger's **Latency Pong** sensor from the OCPP integration
-   and enable **OCPP companion**. Save to reload. Verify the profile in
-   downloaded diagnostics before testing.
+1. Choose **Use OCPP companion** during setup. For an existing entry go to
+   **Settings > Devices & services > BESEN / Ocular EVSE > Configure** and
+   select **Operating mode**. Then open **Charger connection**. Check the
+   suggested entities against the charger. Use **Advanced** for pong timeout.
 2. If an old entry is disabled, keep it disabled until you can select the
    profile or isolate its Bluetooth path during setup. Enabling an unconfigured
    entry with Bluetooth access can send the standalone clock update.
@@ -49,7 +75,7 @@ does not put the charger Offline.
 
 ### One weekly schedule for both modes
 
-In Configure, select **Charge Control**, **Connector Status**, **Transaction
+In Configure > Charger connection, select **Charge Control**, **Connector Status**, **Transaction
 ID** and **Latency Pong** from the same OCPP charger. Leave these unmapped
 for Bluetooth-only operation. Disable competing charging automations before
 using this feature. No saved week exists until you press **Apply weekly schedule**.
@@ -134,7 +160,7 @@ car able to accept charge and supervise the first sessions. The charger
 may draw more than requested at startup. A command acknowledgement alone
 does not prove that the current limit is being enforced.
 
-**Configure the inputs** under the companion integration's options. Keep
+**Configure the inputs** under Energy meters, Solar charging and Advanced. Keep
 the four OCPP mappings above. Add the following fields for the same charger.
 
 | Field | Selection |
@@ -147,7 +173,7 @@ the four OCPP mappings above. Add the following fields for the same charger.
 | Nominal voltage / maximum | Defaults of 240 V and 32 A. Set the cap within the installation and charger limits. It also applies to overnight charging when solar mode is enabled. |
 | Export reserve / delay | Defaults of 200 W and 15 seconds of continuous surplus before starting or resuming. |
 
-**Optional simple controls.** Enable **Save each companion schedule edit
+**Optional simple controls.** Under Scheduling enable **Save each companion schedule edit
 immediately** in options to skip Apply. The **Surplus solar charging** switch
 selects all-day surplus or overnight only. Overnight takes priority. See
 [dashboard setup](docs/DASHBOARD.md#save-edits-immediately) before switching
@@ -434,7 +460,7 @@ advertising, so this entity can be unknown while the link still works.
 - **Schedule did not verify:** Refresh the schedule and check the draft and
   the last verified time before retrying.
 
-For consumption charts, use **Total energy**. For charger-stored unattended
+For standalone consumption charts, use **Total energy**. For charger-stored unattended
 overnight charging, use the repeated schedule with write verification. For
 automations triggered by a completed charge, listen for the **Charging session
 history** event entity changing state and inspect its completed-record
@@ -445,10 +471,11 @@ attributes. See the dashboard guide for a setup example.
 See the [built-in dashboard guide](docs/DASHBOARD.md) for step-by-step GUI
 instructions and a [complete four-view example](examples/evse-dashboard.yaml).
 It includes consumption bars, live values, schedule drafts and diagnostics.
+A [five-view companion example](examples/companion-dashboard.yaml) is also available.
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.4b2**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.4**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,
