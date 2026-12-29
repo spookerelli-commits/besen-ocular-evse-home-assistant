@@ -38,7 +38,7 @@ def callback(func):
     return func
 
 
-def load_integration(include_time=False, include_setup=False, include_number=False, include_button=False, include_switch=False):
+def load_integration(include_time=False, include_setup=False, include_number=False, include_button=False, include_switch=False, include_activity=False):
     """Import full production modules without running integration setup."""
     modules = {}
 
@@ -56,6 +56,11 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
            establish_connection=AsyncMock())
     module("homeassistant")
     module("homeassistant.components", bluetooth=Mock())
+    module("homeassistant.components.binary_sensor", BinarySensorEntity=type("Binary", (Entity,), {}),
+           BinarySensorDeviceClass=SimpleNamespace(PLUG="plug", PROBLEM="problem", CONNECTIVITY="connectivity"))
+    module("homeassistant.helpers.entity_registry", async_get=Mock(),
+           async_entries_for_config_entry=Mock(return_value=[]),
+           RegistryEntryHider=SimpleNamespace(USER="user", INTEGRATION="integration"))
     module("homeassistant.components.button", ButtonEntity=type("ButtonEntity", (Entity,), {}))
     module("homeassistant.components.switch", SwitchEntity=type("SwitchEntity", (Entity,), {}))
     module("homeassistant.components.time", TimeEntity=type("TimeEntity", (Entity,), {}))
@@ -104,6 +109,9 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
             switches = importlib.import_module("energy_test_integration.switch")
         if include_button:
             button = importlib.import_module("energy_test_integration.button")
+        if include_activity:
+            binary = importlib.import_module("energy_test_integration.binary_sensor")
+            visibility = importlib.import_module("energy_test_integration.visibility")
         if include_setup:
             spec = importlib.util.spec_from_file_location(
                 "energy_test_integration.setup", Path(package.__path__[0]) / "__init__.py")
@@ -115,6 +123,8 @@ def load_integration(include_time=False, include_setup=False, include_number=Fal
     for name in tuple(sys.modules):
         if name.startswith("energy_test_integration."):
             del sys.modules[name]
+    if include_activity:
+        return client, sensor, binary, visibility
     if include_switch:
         return switches
     if include_button:

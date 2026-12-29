@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.switch import SwitchEntity
 
+from homeassistant.helpers.entity import EntityCategory
+
 from .const import DEVICE_REPEATED
 from .entity import OcularEntity
 
@@ -82,6 +84,8 @@ class OcularScheduleEnabledSwitch(OcularEntity, SwitchEntity):
 class OcularScheduleDaySwitch(OcularEntity, SwitchEntity):
     _attr_icon = "mdi:calendar-check"
 
+    _attr_entity_category = EntityCategory.CONFIG
+
     def __init__(self, client, day: int) -> None:
         super().__init__(client, f"schedule_day_{day}", DEVICE_REPEATED)
         self._day = day
@@ -129,6 +133,8 @@ class SurplusSolar(OcularEntity, SwitchEntity):
 
 class SolarDay(OcularEntity, SwitchEntity):
     """Stage a solar day independently of the charger-stored week."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client, day):
         self.day = day

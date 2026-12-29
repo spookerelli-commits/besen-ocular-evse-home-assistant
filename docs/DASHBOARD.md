@@ -6,6 +6,51 @@ JavaScript resource, helper, automation or configuration.yaml change. These are
 instructions for a user to apply later; development of this example does not
 change an existing Home Assistant installation.
 
+## Status and reminders for both profiles
+
+Use a fresh copy of the example map when upgrading. Reuse the existing
+plug entity ID for **Vehicle plugged in**. It uses recent Bluetooth
+readings in standalone or confirmed Offline mode. Online it requires fresh
+mode and OCPP reports and includes Preparing, charging, paused and Finishing
+states. Lost contact leaves the reading unavailable.
+
+**Charging source** shows Solar or Overnight for a matching managed OCPP
+transaction. Overnight covers the weekly window, even during daytime.
+Manual / external means the scheduler cannot claim the transaction.
+Bluetooth covers charger-side starts because the initiator is uncertain.
+Idle includes pauses. Check power to verify actual consumption.
+
+**Charging expected** uses the saved weekly window or positive solar request
+when plugged in. A vehicle pause, finishing or a deliberate solar hold
+normally clears it. A manual OCPP charge counts while reported Charging.
+Bluetooth uses active output or the schedule read back from the charger.
+Without readback, a plugged-in idle charger can show unavailable.
+
+**Charging problem** reports explicit faults immediately. Otherwise it
+requires two minutes of expected charging without evidence of delivery.
+Online it checks Charging status and, if mapped, fresh EV power above 1 W.
+Missing meter data during Charging can make the result unavailable.
+This indicator cannot determine battery charge level.
+
+### Optional local reminders
+
+Render [the two automations](../examples/charging-reminders.yaml) using
+either filled map. Only plug and problem IDs are required.
+
+```sh
+python tools/render_dashboard.py --reminders --map /private/map.json --output /private/reminders.yaml
+```
+
+In **Settings > Automations & scenes**, create an empty automation and
+choose **Edit in YAML**. Paste one complete object from the generated list
+without the outer square brackets or separating comma. Save and repeat for
+the second object. Adjust the 20:30 plug reminder and 00:05 charging check
+to local needs. Allow more than two minutes after scheduled start. Both
+run daily, including unscheduled days, and can remind you if unplugged.
+The second checks the problem indicator at that instant. Missing data gets
+a separate message. These create persistent notifications inside Home
+Assistant only. They never start or stop a charge.
+
 ## OCPP companion
 
 ### Import the five-view example
@@ -27,7 +72,7 @@ In **Settings > Dashboards**, create an empty dashboard. Open it, choose
 **Edit dashboard > Raw configuration editor** and paste the rendered file.
 Save and review the cards. If generation or firmware is unavailable, remove
 its rows from the example before mapping and remove its map key too.
-Remove Apply and Discard if immediate saving is enabled. Manual control
+Apply and Discard appear only for pending edits. Manual control
 buttons require confirmation. A manual start can bypass solar limits.
 
 ### Reading the status cards

@@ -1,0 +1,135 @@
+[
+  {
+    "alias": "EV - evening plug reminder",
+    "mode": "single",
+    "triggers": [
+      {
+        "trigger": "time",
+        "at": "20:30:00"
+      }
+    ],
+    "actions": [
+      {
+        "choose": [
+          {
+            "conditions": [
+              {
+                "condition": "state",
+                "entity_id": "binary_sensor.evse_plug_connected",
+                "state": "off"
+              }
+            ],
+            "sequence": [
+              {
+                "action": "persistent_notification.create",
+                "data": {
+                  "notification_id": "evse_plug",
+                  "title": "EV charging",
+                  "message": "The vehicle is unplugged. Connect it if you need an overnight charge."
+                }
+              }
+            ]
+          },
+          {
+            "conditions": [
+              {
+                "condition": "state",
+                "entity_id": "binary_sensor.evse_plug_connected",
+                "state": [
+                  "unknown",
+                  "unavailable"
+                ]
+              }
+            ],
+            "sequence": [
+              {
+                "action": "persistent_notification.create",
+                "data": {
+                  "notification_id": "evse_plug",
+                  "title": "EV charging",
+                  "message": "Unable to verify the plug. Check the charger connection."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "alias": "EV - overnight charging check",
+    "mode": "single",
+    "triggers": [
+      {
+        "trigger": "time",
+        "at": "00:05:00"
+      }
+    ],
+    "actions": [
+      {
+        "choose": [
+          {
+            "conditions": [
+              {
+                "condition": "state",
+                "entity_id": "binary_sensor.evse_charging_problem",
+                "state": "on"
+              }
+            ],
+            "sequence": [
+              {
+                "action": "persistent_notification.create",
+                "data": {
+                  "notification_id": "evse_charge",
+                  "title": "EV charging",
+                  "message": "Charging fault or expected charging has not started. Check the vehicle and charger."
+                }
+              }
+            ]
+          },
+          {
+            "conditions": [
+              {
+                "condition": "state",
+                "entity_id": "binary_sensor.evse_charging_problem",
+                "state": [
+                  "unknown",
+                  "unavailable"
+                ]
+              }
+            ],
+            "sequence": [
+              {
+                "action": "persistent_notification.create",
+                "data": {
+                  "notification_id": "evse_charge",
+                  "title": "EV charging",
+                  "message": "Unable to confirm charging. Check charger telemetry and meter settings."
+                }
+              }
+            ]
+          },
+          {
+            "conditions": [
+              {
+                "condition": "state",
+                "entity_id": "binary_sensor.evse_plug_connected",
+                "state": "off"
+              }
+            ],
+            "sequence": [
+              {
+                "action": "persistent_notification.create",
+                "data": {
+                  "notification_id": "evse_charge",
+                  "title": "EV charging",
+                  "message": "Vehicle is unplugged. Check whether you need an overnight charge."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

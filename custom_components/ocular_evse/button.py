@@ -84,6 +84,7 @@ class CompanionModeButton(OcularEntity, ButtonEntity):
 
 class OfflineClockButton(OcularEntity, ButtonEntity):
     _attr_translation_key = "sync_offline_clock"
+    _attr_entity_registry_visible_default = False
     _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.CONFIG
 
@@ -105,6 +106,7 @@ class OfflineStopButton(OcularEntity, ButtonEntity):
     """Only a deliberate button press can issue a companion stop."""
 
     _attr_translation_key = "stop_offline"
+    _attr_entity_registry_visible_default = False
     _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.CONFIG
 

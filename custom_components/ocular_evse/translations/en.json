@@ -153,6 +153,8 @@
     "binary_sensor": {
       "problem": {"name": "Problem"},
       "bluetooth_connected": {"name": "Bluetooth connected"},
+      "charging_expected": {"name": "Charging expected"},
+      "charging_problem": {"name": "Charging problem"},
       "plug_connected": {"name": "Vehicle plugged in"}
     },
     "button": {
@@ -225,6 +227,7 @@
     },
     "sensor": {
       "companion_grid": {"name": "Companion net grid power"},
+      "charging_source": {"name": "Charging source"},
       "charging_status": {"name": "Charging status"},
       "next_scheduled_charge": {"name": "Next scheduled charge"},
       "configuration_health": {"name": "Configuration health"},

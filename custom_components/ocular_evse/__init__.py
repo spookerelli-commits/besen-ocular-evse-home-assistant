@@ -5,6 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from .client import OcularEvseClient
+from .visibility import async_apply_visibility
 from .const import COMPANION_PLATFORMS, CONF_COMPANION, CONF_PIN, CONF_USER_ID, DEFAULT_USER_ID, DOMAIN, PLATFORMS
 
 
@@ -33,6 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OcularConfigEntry) -> bo
     await hass.config_entries.async_forward_entry_setups(
         entry, COMPANION_PLATFORMS if client.companion else PLATFORMS
     )
+    await async_apply_visibility(hass, entry, client)
     await client.start()
     return True
 

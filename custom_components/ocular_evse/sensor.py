@@ -22,6 +22,7 @@ from .const import (
     CONF_PONG, CONF_PONG_TIMEOUT, DEFAULT_PONG_TIMEOUT,
     DEVICE_DIAGNOSTICS, DEVICE_MAIN, DEVICE_REPEATED,
 )
+from .activity import activity
 from .entity import OcularEntity
 from .weekly import pong_status
 from .solar import meter_watts, watts
@@ -90,6 +91,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: OcularConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client = entry.runtime_data
+    async_add_entities([ChargingSource(client)])
     if client.companion:
         async_add_entities([
             *companion_meters(client, entry.options),
@@ -280,6 +282,22 @@ class LiveCompanionDiagnostic(CompanionDiagnostic):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(self.client.add_listener(self.async_write_ha_state))
+
+
+class ChargingSource(LiveCompanionDiagnostic):
+    _attr_translation_key = "charging_source"
+    _attr_entity_category = None
+
+    def __init__(self, client):
+        super().__init__(client, "charging_source")
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    @property
+    def native_value(self):
+        return activity(self.client, dt_util.now()).source
 
 
 class StartPolicy(LiveCompanionDiagnostic):

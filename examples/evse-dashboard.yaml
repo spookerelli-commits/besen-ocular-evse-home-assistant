@@ -37,6 +37,36 @@
             },
             {
               "type": "tile",
+              "entity": "sensor.evse_charging_source",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.evse_charging_expected",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.evse_charging_problem",
+              "tap_action": {
+                "action": "more-info"
+              },
+              "icon_tap_action": {
+                "action": "more-info"
+              }
+            },
+            {
+              "type": "tile",
               "entity": "binary_sensor.evse_bluetooth_connected",
               "tap_action": {
                 "action": "more-info"

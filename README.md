@@ -22,6 +22,18 @@ firmware changes.
 
 ![Illustrative standalone and companion dashboard cards with sample readings](docs/dashboard-preview.svg)
 
+## Charging indicators
+
+Both profiles provide **Vehicle plugged in**, **Charging source**, **Charging
+expected** and **Charging problem**. The plug sensor keeps its existing unique
+ID. See the [dashboard and reminder examples](docs/DASHBOARD.md) for details.
+
+Companion mode hides inactive standalone controls from automatic dashboards.
+Offline Stop and Offline clock sync are hidden by default. Existing entities
+and history are retained. Individual day switches and time inputs appear
+under Configuration. Review entity visibility in Settings to show a hidden
+control. Existing custom dashboards require manual edits.
+
 ## Upgrading from v0.4.1 or a prerelease
 
 Back up Home Assistant, update the existing installation in place and restart
@@ -475,7 +487,7 @@ A [five-view companion example](examples/companion-dashboard.yaml) is also avail
 No extra Marketplace card is needed. The integration does not create dashboards
 automatically or change your existing dashboards.
 
-Current source is **v0.6.4**. Standalone operation retains the 6 A minimum for current requests
+Current source is **v0.6.5**. Standalone operation retains the 6 A minimum for current requests
 and keeps charger-confirmed readback, active session ID and cached diagnostics.
 It also includes v0.3.8's **Bluetooth advertisement signal** with reporting
 proxy, last-seen time and freshness attributes. This is advertisement RSSI,

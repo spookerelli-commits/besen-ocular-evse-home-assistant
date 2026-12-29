@@ -7,59 +7,210 @@
       "cards": [
         {
           "type": "entities",
-          "title": "Charging now",
+          "title": "Charger now",
           "show_header_toggle": false,
           "entities": [
             "sensor.evse_charging_status",
-            "sensor.evse_next_scheduled_charge",
+            "binary_sensor.evse_plug_connected",
             "sensor.evse_companion_power",
-            "sensor.evse_ocpp_connector",
-            "sensor.evse_ocpp_current",
-            {
-              "entity": "number.evse_ocpp_session_limit",
-              "type": "simple-entity",
-              "name": "Session limit"
-            }
+            "sensor.evse_charging_source",
+            "sensor.evse_next_scheduled_charge",
+            "binary_sensor.evse_charging_expected",
+            "binary_sensor.evse_charging_problem",
+            "sensor.evse_configuration_health"
           ]
         },
         {
-          "type": "horizontal-stack",
-          "cards": [
+          "type": "conditional",
+          "conditions": [
             {
-              "type": "button",
-              "entity": "switch.evse_ocpp_control",
-              "name": "Start manually",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "switch.turn_on",
-                "target": {
-                  "entity_id": "switch.evse_ocpp_control"
-                },
-                "confirmation": {
-                  "text": "Start manually?"
-                }
-              }
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
             },
             {
-              "type": "button",
-              "entity": "switch.evse_ocpp_control",
-              "name": "End transaction",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "switch.turn_off",
-                "target": {
-                  "entity_id": "switch.evse_ocpp_control"
-                },
-                "confirmation": {
-                  "text": "End transaction?"
-                }
-              }
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
             }
-          ]
+          ],
+          "card": {
+            "type": "entities",
+            "title": "OCPP session",
+            "show_header_toggle": false,
+            "entities": [
+              "sensor.evse_ocpp_connector",
+              "sensor.evse_ocpp_current"
+            ]
+          }
         },
         {
-          "type": "markdown",
-          "content": "Manual starts bypass solar scheduling. Ending a transaction may require reconnecting the vehicle."
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            },
+            {
+              "condition": "state",
+              "entity": "number.evse_ocpp_session_limit",
+              "state_not": [
+                "unknown",
+                "unavailable"
+              ]
+            }
+          ],
+          "card": {
+            "type": "entities",
+            "title": "Session limit",
+            "show_header_toggle": false,
+            "entities": [
+              {
+                "entity": "number.evse_ocpp_session_limit",
+                "type": "simple-entity",
+                "name": "Session limit"
+              }
+            ]
+          }
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "offline"
+            }
+          ],
+          "card": {
+            "type": "entities",
+            "title": "Charger telemetry",
+            "show_header_toggle": false,
+            "entities": [
+              "sensor.evse_offline_output"
+            ]
+          }
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            },
+            {
+              "condition": "state",
+              "entity": "switch.evse_ocpp_control",
+              "state": "off"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_connector",
+              "state": "Preparing"
+            },
+            {
+              "condition": "state",
+              "entity": "binary_sensor.evse_plug_connected",
+              "state": "on"
+            }
+          ],
+          "card": {
+            "type": "button",
+            "entity": "switch.evse_ocpp_control",
+            "name": "Start manually",
+            "tap_action": {
+              "action": "perform-action",
+              "perform_action": "switch.turn_on",
+              "target": {
+                "entity_id": "switch.evse_ocpp_control"
+              },
+              "confirmation": {
+                "text": "Start manually outside scheduling? Solar limits may not apply."
+              }
+            },
+            "hold_action": {
+              "action": "none"
+            }
+          }
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            },
+            {
+              "condition": "state",
+              "entity": "switch.evse_ocpp_control",
+              "state": "on"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_connector",
+              "state": [
+                "Charging",
+                "SuspendedEV",
+                "SuspendedEVSE",
+                "Preparing"
+              ]
+            }
+          ],
+          "card": {
+            "type": "button",
+            "entity": "switch.evse_ocpp_control",
+            "name": "End transaction",
+            "tap_action": {
+              "action": "perform-action",
+              "perform_action": "switch.turn_off",
+              "target": {
+                "entity_id": "switch.evse_ocpp_control"
+              },
+              "confirmation": {
+                "text": "End transaction?"
+              }
+            },
+            "hold_action": {
+              "action": "none"
+            }
+          }
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            }
+          ],
+          "card": {
+            "type": "markdown",
+            "content": "Manual starts bypass solar scheduling. Ending a transaction may require reconnecting the vehicle."
+          }
         }
       ]
     },
@@ -72,9 +223,44 @@
           "title": "Energy",
           "show_header_toggle": false,
           "entities": [
-            "sensor.evse_ocpp_session_energy",
             "sensor.evse_companion_energy"
           ]
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            }
+          ],
+          "card": {
+            "type": "entities",
+            "title": "OCPP session",
+            "show_header_toggle": false,
+            "entities": [
+              "sensor.evse_ocpp_session_energy"
+            ]
+          }
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Hourly EV energy estimate",
+          "entities": [
+            "sensor.evse_companion_energy"
+          ],
+          "stat_types": [
+            "change"
+          ],
+          "chart_type": "bar",
+          "period": "hour",
+          "days_to_show": 1
         },
         {
           "type": "statistics-graph",
@@ -95,6 +281,19 @@
           "entities": [
             "sensor.evse_companion_power"
           ]
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Monthly EV energy estimate",
+          "entities": [
+            "sensor.evse_companion_energy"
+          ],
+          "stat_types": [
+            "change"
+          ],
+          "chart_type": "bar",
+          "period": "month",
+          "days_to_show": 365
         }
       ]
     },
@@ -103,28 +302,43 @@
       "path": "solar",
       "cards": [
         {
-          "type": "entities",
-          "title": "Surplus solar",
-          "show_header_toggle": false,
-          "entities": [
-            "switch.evse_surplus_solar",
-            "sensor.evse_companion_grid",
-            "sensor.evse_companion_generation",
-            "sensor.evse_companion_power",
-            "sensor.evse_weekly_schedule",
+          "type": "conditional",
+          "conditions": [
             {
-              "type": "attribute",
-              "entity": "sensor.evse_weekly_schedule",
-              "attribute": "surplus_w",
-              "name": "Estimated surplus (W)"
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
             },
             {
-              "type": "attribute",
-              "entity": "sensor.evse_weekly_schedule",
-              "attribute": "target_a",
-              "name": "Requested current (A)"
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
             }
-          ]
+          ],
+          "card": {
+            "type": "entities",
+            "title": "Surplus solar",
+            "show_header_toggle": false,
+            "entities": [
+              "switch.evse_surplus_solar",
+              "sensor.evse_companion_grid",
+              "sensor.evse_companion_generation",
+              "sensor.evse_companion_power",
+              "sensor.evse_weekly_schedule",
+              {
+                "type": "attribute",
+                "entity": "sensor.evse_weekly_schedule",
+                "attribute": "surplus_w",
+                "name": "Estimated surplus (W)"
+              },
+              {
+                "type": "attribute",
+                "entity": "sensor.evse_weekly_schedule",
+                "attribute": "target_a",
+                "name": "Requested current (A)"
+              }
+            ]
+          }
         },
         {
           "type": "history-graph",
@@ -134,6 +348,20 @@
             "sensor.evse_companion_generation",
             "sensor.evse_companion_power"
           ]
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "offline"
+            }
+          ],
+          "card": {
+            "type": "markdown",
+            "content": "Solar control requires Online mode. The charger uses its own stored schedules while Offline."
+          }
         }
       ]
     },
@@ -147,45 +375,56 @@
           "show_header_toggle": false,
           "entities": [
             "sensor.evse_weekly_schedule",
+            "sensor.evse_next_scheduled_charge",
             "sensor.evse_schedule_draft",
             "time.evse_schedule_start",
             "time.evse_schedule_stop"
           ]
         },
         {
-          "type": "horizontal-stack",
-          "cards": [
+          "type": "conditional",
+          "conditions": [
             {
-              "type": "button",
-              "entity": "button.evse_apply_week",
-              "name": "Apply weekly schedule",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "button.press",
-                "target": {
-                  "entity_id": "button.evse_apply_week"
-                },
-                "confirmation": {
-                  "text": "Apply weekly schedule?"
-                }
-              }
-            },
-            {
-              "type": "button",
-              "entity": "button.evse_discard_week",
-              "name": "Discard weekly edits",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "button.press",
-                "target": {
-                  "entity_id": "button.evse_discard_week"
-                },
-                "confirmation": {
-                  "text": "Discard weekly edits?"
-                }
-              }
+              "condition": "state",
+              "entity": "sensor.evse_schedule_draft",
+              "state": "True"
             }
-          ]
+          ],
+          "card": {
+            "type": "horizontal-stack",
+            "cards": [
+              {
+                "type": "button",
+                "entity": "button.evse_apply_week",
+                "name": "Apply weekly schedule",
+                "tap_action": {
+                  "action": "perform-action",
+                  "perform_action": "button.press",
+                  "target": {
+                    "entity_id": "button.evse_apply_week"
+                  },
+                  "confirmation": {
+                    "text": "Apply weekly schedule?"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "entity": "button.evse_discard_week",
+                "name": "Discard weekly edits",
+                "tap_action": {
+                  "action": "perform-action",
+                  "perform_action": "button.press",
+                  "target": {
+                    "entity_id": "button.evse_discard_week"
+                  },
+                  "confirmation": {
+                    "text": "Discard weekly edits?"
+                  }
+                }
+              }
+            ]
+          }
         },
         {
           "type": "entities",
@@ -274,9 +513,39 @@
             "sensor.evse_ocpp_reports",
             "sensor.evse_integration_health",
             "sensor.evse_reconnect_count",
-            "sensor.evse_last_clock_sync",
-            "sensor.evse_ocpp_firmware"
+            "sensor.evse_last_clock_sync"
           ]
+        },
+        {
+          "type": "conditional",
+          "conditions": [
+            {
+              "condition": "state",
+              "entity": "sensor.evse_charger_mode",
+              "state": "online"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_reports",
+              "state": "recent"
+            },
+            {
+              "condition": "state",
+              "entity": "sensor.evse_ocpp_firmware",
+              "state_not": [
+                "unknown",
+                "unavailable"
+              ]
+            }
+          ],
+          "card": {
+            "type": "entities",
+            "title": "OCPP firmware",
+            "show_header_toggle": false,
+            "entities": [
+              "sensor.evse_ocpp_firmware"
+            ]
+          }
         },
         {
           "type": "history-graph",

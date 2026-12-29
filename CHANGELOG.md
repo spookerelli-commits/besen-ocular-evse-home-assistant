@@ -12,7 +12,7 @@ snoop capture of EVSEMaster communicating with the charger.
 
 ## Current project status
 
-- Current source: **v0.6.4** (experimental companion, standalone by default).
+- Current source: **v0.6.5** (experimental companion, standalone by default).
 - Discovery, authentication, telemetry, charge control, current limiting and
   charger-stored repeated schedules are working in live use.
 - Live charging values have been compared with the EVSE display, and a schedule
@@ -40,6 +40,17 @@ snoop capture of EVSEMaster communicating with the charger.
   Assistant, Wi-Fi or the Bluetooth proxy.
 
 ## Release history
+
+### v0.6.5 - 2026-12-29
+
+- Reuse the plug sensor across profiles. Add charging source, expected
+  charging and problem indicators with a two-minute start grace period.
+- Hide inactive standalone controls in companion mode and restore them on
+  return. Preserve user hides and remember manual reveals. Group individual
+  day and time inputs under Configuration and hide Offline maintenance
+  buttons by default.
+- Update the optional built-in dashboards, add conditional OCPP controls
+  and provide two local notification examples. No charging logic changes.
 
 ### v0.6.4 - 2026-12-29
 

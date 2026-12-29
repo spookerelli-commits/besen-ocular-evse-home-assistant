@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.time import TimeEntity
 
+from homeassistant.helpers.entity import EntityCategory
+
 from .const import DEVICE_REPEATED
 from .entity import OcularEntity
 
@@ -47,6 +49,8 @@ async def async_setup_entry(
 class OcularScheduleTime(OcularEntity, TimeEntity):
     _attr_icon = "mdi:clock-outline"
 
+    _attr_entity_category = EntityCategory.CONFIG
+
     def __init__(self, client, is_stop: bool) -> None:
         key = "schedule_stop" if is_stop else "schedule_start"
         super().__init__(client, key, DEVICE_REPEATED)
@@ -75,6 +79,8 @@ class OcularScheduleTime(OcularEntity, TimeEntity):
 
 class OcularDailyScheduleTime(OcularEntity, TimeEntity):
     _attr_icon = "mdi:calendar-clock"
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client, day: int, is_stop: bool) -> None:
         key = f"schedule_day_{day}_{'stop' if is_stop else 'start'}"
@@ -105,6 +111,8 @@ class OcularDailyScheduleTime(OcularEntity, TimeEntity):
 
 class SolarTime(OcularEntity, TimeEntity):
     """Local time for a solar window. These values never enter a BLE packet."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client, day, stop):
         self.day = day
